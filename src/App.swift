@@ -37,7 +37,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
             switch await Phone.next(running: self.remote) {
             case .job(let id, let text): self.work(id, text)
             case .stop(let id): if id == self.remote { self.end("Stopped from your phone.") }; try? await Task.sleep(for: .milliseconds(300))
-            case .tooOld: if self.mode == .off { self.it = "This AgentBridge doesn't know /mac yet."; self.fade(6) }; try? await Task.sleep(for: .seconds(300))
+            case .tooOld: if self.mode == .off { self.it = "/mac needs AgentBridge 0.4.15 or newer. Update it with: agb update"; self.fade(6) }; try? await Task.sleep(for: .seconds(300))
             case .away: try? await Task.sleep(for: .seconds(5))
             case .nothing: break }
         } }

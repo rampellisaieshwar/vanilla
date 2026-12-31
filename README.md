@@ -41,6 +41,7 @@ It's an AI using your mouse, so it can still get things wrong. Watch it with any
 | Your voice | Stays on the Mac. Apple's speech recognition turns it into words there. |
 | Your words | To the AI you picked: Anthropic, OpenAI or Google. |
 | Pictures of the whole screen | To the same AI, only when you ask for work or about the screen, not when you just chat. Password apps are left out. |
+| Your phone | Only if you turn it on: answers, questions and a picture of the screen, through your own Telegram bot. |
 | To me | Nothing. There is no server and no tracking. `~/Library/Application Support/Vanilla/events.jsonl` on your Mac has step types and timings, no words. |
 
 ## Accounts
@@ -49,9 +50,14 @@ Vanilla has no account of its own and never reads your sign-in. It starts the co
 
 For Claude you can use an API key instead of a plan (menu > Use a Claude API key). Anthropic [asks apps made by others to use API keys](https://code.claude.com/docs/en/legal-and-compliance), so check which one is right for you.
 
-## Phone (beta, needs AgentBridge)
+## From your phone (beta, needs AgentBridge)
 
-"Also ask on my phone" shows its questions in Telegram too. "Take work from my phone" lets you start a message with /mac there: it needs AgentBridge's PIN, works only while the Mac is unlocked and nobody is using Vanilla, and sends back the answer and, if it looked at the screen, a picture of it.
+With [AgentBridge](https://github.com/rampellisaieshwar/agentbridge) 0.4.15 or newer on the same Mac, Vanilla also works from Telegram. Both are off until you turn them on in Vanilla's menu:
+
+- **Take work from my phone (/mac):** send `/mac open Brave and check my messages`. AgentBridge asks for your PIN. The answer comes back to the chat, with a picture of your screen if Vanilla looked at it. It works only while the Mac is unlocked and nobody is using Vanilla there.
+- **Also ask on my phone:** Vanilla's questions ("Click Send?") appear in Telegram too, with Allow and Deny.
+
+What you turn on here goes through Telegram: your words, the answer, the questions with what Vanilla typed, and the picture of your whole screen.
 
 ## For developers
 
