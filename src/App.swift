@@ -121,7 +121,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         }
     }
     func ask(_ s: String) {
-        round += 1; let me = round; you = s; it = ""; now = "Looking"; mode = .working; asked = Date(); draw()
+        round += 1; let me = round; you = s; it = ""; now = Talk.needsScreen(s) ? "Looking" : "Thinking"; mode = .working; asked = Date(); draw()
         Task {
             brain.stop(); await brain.idle(); guard me == round else { return }
             do { let a = try await brain.request(s); if me == round { tell(a) } }
