@@ -22,6 +22,8 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     @Published var control = false
     @Published var claude = false
     @Published var words = false
+    @Published var loading = false
+    @Published var hasKey = Key.read() != nil
     let mac = Mac(), ears = Ears(), mouth = Mouth(); lazy var brain = Brain(mac)
     var panel: NSPanel!, item: NSStatusItem!, hot: EventHotKeyRef?, reply: ((Bool) -> Void)?, lastTalk = Date(), clock: Timer?, hide: DispatchWorkItem?, round = 0, talking = Date.distantPast, asked = Date(), aimed: CGPoint?, pinned = false, moving = false, top: CGPoint?, log: Log!
     let store = UserDefaults.standard
@@ -207,14 +209,14 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         panel.setFrameOrigin(.init(x: min(max(t.x - s.width / 2, v.minX + 4), v.maxX - s.width - 4), y: max(t.y - s.height, v.minY + 4))); moving = false }
     func show() { hide?.cancel(); if !panel.isVisible { panel.contentView?.layoutSubtreeIfNeeded(); place(first: true) }; panel.orderFrontRegardless() }
     func fade(_ s: Double) { show(); let w = DispatchWorkItem { [weak self] in if self?.mode == .off, self?.setup == false { self?.panel.orderOut(nil) } }; hide = w; DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w) }
-    func draw() { item.button?.image = NSImage(systemSymbolName: mode == .off ? "paperplane" : mode == .asking ? "exclamationmark.bubble.fill" : mode == .listening ? "waveform" : "paperplane.fill", accessibilityDescription: "Vanilla: \(mode.rawValue)") }
+    func draw() { item.button?.image = mode == .off || mode == .working || mode == .speaking ? Cone.menu(full: mode != .off) : NSImage(systemSymbolName: mode == .asking ? "exclamationmark.bubble.fill" : "waveform", accessibilityDescription: "Vanilla: \(mode.rawValue)") }
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems(); func add(_ t: String, _ a: Selector, on: Bool = false, _ o: Any? = nil) { let i = NSMenuItem(title: t, action: a, keyEquivalent: ""); i.target = self; i.state = on ? .on : .off; i.representedObject = o; m.addItem(i) }
         add(mode == .off ? "Start listening (⌃⌥Space)" : "Stop", #selector(menuToggle)); m.addItem(.separator())
         let head = NSMenuItem(title: "Who does the thinking", action: nil, keyEquivalent: ""); head.isEnabled = false; m.addItem(head)
         for a in AI.allCases { let i = NSMenuItem(title: a.title + (a.program == nil ? " (needs \(a.toolName))" : ""), action: a.program == nil ? nil : #selector(pick), keyEquivalent: ""); i.target = self; i.state = brain.ai == a ? .on : .off; i.representedObject = a.rawValue; m.addItem(i) }
         m.addItem(.separator())
-        add("Wait longer when I pause", #selector(flipSlow), on: ears.slow); add("Read answers aloud", #selector(flipAloud), on: aloud); if Phone.token != nil { add("Also ask on my phone (AgentBridge)", #selector(flipPhone), on: phone); add("Take work from my phone (/mac)", #selector(flipTakes), on: takes) }; add("Forget this conversation", #selector(forget)); add("Permissions…", #selector(openSetup)); m.addItem(.separator())
+        add("Wait longer when I pause", #selector(flipSlow), on: ears.slow); let sp = NSMenuItem(title: "Your English", action: nil, keyEquivalent: ""), sm = NSMenu(); for k in Ears.kinds { let i = NSMenuItem(title: Locale.current.localizedString(forIdentifier: k) ?? k, action: #selector(pickSpeech), keyEquivalent: ""); i.target = self; i.representedObject = k; i.state = Ears.locale.identifier(.bcp47) == k ? .on : .off; sm.addItem(i) }; sp.submenu = sm; m.addItem(sp); add("Read answers aloud", #selector(flipAloud), on: aloud); if Phone.token != nil { add("Also ask on my phone (AgentBridge)", #selector(flipPhone), on: phone); add("Take work from my phone (/mac)", #selector(flipTakes), on: takes) }; add("Forget this conversation", #selector(forget)); add(hasKey ? "Claude API key: in use…" : "Use a Claude API key…", #selector(setKey)); add("Permissions…", #selector(openSetup)); m.addItem(.separator())
         let q = NSMenuItem(title: "Quit Vanilla", action: #selector(NSApplication.terminate), keyEquivalent: "q"); m.addItem(q)
     }
     @objc func menuToggle() { mode == .off ? begin() : end("Stopped.") }
@@ -223,6 +225,15 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     @objc func flipPhone() { let on = !phone; store.set(on, forKey: "phone"); it = on ? "I'll also ask in your Telegram. The question, your words and what I typed go there." : "I'll only ask here."; fade(7) }
     @objc func flipTakes() { let on = !takes; store.set(on, forKey: "takes"); if !on, remote != nil { end("Stopped.") }; watchPhone()
         it = on ? "In Telegram, start with /mac. The answer and a picture of your screen go there. AgentBridge asks for your PIN." : "I don't take work from the phone."; fade(9) }
+    @objc func setKey() {
+        let a = NSAlert(), f = NSSecureTextField(frame: .init(x: 0, y: 0, width: 300, height: 24)); a.messageText = hasKey ? "Change your Claude API key" : "Use a Claude API key"
+        a.informativeText = "From platform.claude.com. Anthropic then bills what you use to that key instead of your Claude plan. It is kept in this Mac's keychain."; f.placeholderString = "sk-ant-…"; a.accessoryView = f
+        a.addButton(withTitle: "Save"); a.addButton(withTitle: "Cancel"); if hasKey { a.addButton(withTitle: "Remove Key") }; a.window.initialFirstResponder = f; NSApp.activate()
+        let r = a.runModal(), k = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines); if r == .alertFirstButtonReturn, !k.isEmpty { it = Key.save(k) ? "Claude now uses your API key." : "The keychain didn't take the key." } else if r == .alertThirdButtonReturn { Key.save(nil); it = "Key removed. Claude uses your Claude plan again." } else { return }
+        hasKey = Key.read() != nil; if mode != .off { let t = it; end(t) }; brain.reset(); fade(6)
+    }
+    @objc func pickSpeech(_ i: NSMenuItem) { guard let k = i.representedObject as? String else { return }; store.set(k, forKey: "speech"); if mode != .off { end("Stopped.") }; Task { words = await Ears.ready(); if words { it = "Listening for \(i.title)."; fade(5) } else { setup = true; show() } } }
+    func getWords() { loading = true; Task { do { try await Ears.download() } catch { it = "The download didn't work: \(error.localizedDescription)" }; words = await Ears.ready(); loading = false } }
     @objc func flipSlow() { ears.slow.toggle(); store.set(ears.slow, forKey: "slow") }
     @objc func forget() { if mode != .off { end("Forgotten.") }; brain.reset() }
     @objc func openSetup() { refresh(); setup = true; show(); if ok { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.fade(1) } } }
@@ -253,12 +264,14 @@ struct Sign: View {
     var mode: Mode, level: Float
     @State private var turn = false
     var body: some View {
-        let two: [Color] = mode == .asking ? [.yellow, .orange] : mode == .off ? [Color(white: 0.75), Color(white: 0.5)] : [Color(red: 1, green: 0.72, blue: 0.42), Color(red: 0.86, green: 0.34, blue: 0.32)]
+        let ink = mode == .off ? Color.white : Color(red: 0.29, green: 0.18, blue: 0.1)
+        let two: [Color] = mode == .asking ? [.yellow, .orange] : mode == .off ? [Color(white: 0.75), Color(white: 0.5)] : [Color(red: 1, green: 0.96, blue: 0.84), Color(red: 0.95, green: 0.83, blue: 0.56)]
         ZStack {
             Circle().fill(two[0].opacity(0.35)).frame(width: 56, height: 56).blur(radius: 7).scaleEffect(mode == .listening ? 0.9 + CGFloat(min(level * 9, 0.5)) : 0.95)
             Circle().fill(LinearGradient(colors: two, startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 44, height: 44).shadow(color: .black.opacity(0.25), radius: 4, y: 2).scaleEffect(mode == .listening ? 1 + CGFloat(min(level * 4, 0.16)) : 1)
-            if mode == .working { Circle().trim(from: 0, to: 0.28).stroke(.white.opacity(0.95), style: .init(lineWidth: 2.5, lineCap: .round)).frame(width: 37, height: 37).rotationEffect(.degrees(turn ? 360 : 0)).onAppear { withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { turn = true } }.onDisappear { turn = false } }
-            Image(systemName: mode == .asking ? "questionmark" : mode == .speaking ? "speaker.wave.2.fill" : "paperplane.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+            if mode == .working { Circle().trim(from: 0, to: 0.28).stroke(Color(red: 0.55, green: 0.33, blue: 0.16), style: .init(lineWidth: 2.5, lineCap: .round)).frame(width: 37, height: 37).rotationEffect(.degrees(turn ? 360 : 0)).onAppear { withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { turn = true } }.onDisappear { turn = false } }
+            if mode == .asking || mode == .speaking { Image(systemName: mode == .asking ? "questionmark" : "speaker.wave.2.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(ink) }
+            else { Cone.Wafer().fill(mode == .off ? .white : Color(red: 0.72, green: 0.43, blue: 0.17)).frame(width: 27, height: 27); Cone.Scoop().fill(ink).frame(width: 27, height: 27) }
         }.frame(width: 64, height: 60).animation(.easeOut(duration: 0.12), value: level)
     }
 }
@@ -296,10 +309,10 @@ struct Card: View {
         row("Control your Mac", "to click and type", g.control) { g.allowControl() }
         if !g.control, Mac.everyApp != nil { Text("In that list: +, pick Vanilla, then “Override System Protections” (not “Choose Apps”).").font(.caption).foregroundStyle(.secondary) }
         if !g.claude { Text("\(g.brain.ai.toolName) isn't on this Mac yet. Pick another AI in the menu, or add it.").font(.caption).foregroundStyle(.red) }
-        if !g.words { Text("The Mac's English (India) speech recognition isn't downloaded yet.").font(.caption).foregroundStyle(.red) }
-        Text("While it works on a request, pictures of your whole screen go to \(g.brain.ai.company), on your \(g.brain.ai.name) plan. Your voice stays on this Mac.").font(.caption).foregroundStyle(.secondary)
+        row("English speech", g.loading ? "downloading from Apple…" : "Apple's, so your voice stays on this Mac", g.words, g.loading ? nil : "Download") { g.getWords() }
+        Text("While it works on a request, pictures of your whole screen go to \(g.brain.ai.company), \(g.brain.ai.name == "Claude" && g.hasKey ? "with your API key" : "on your \(g.brain.ai.name) plan"). Your voice stays on this Mac.").font(.caption).foregroundStyle(.secondary)
     }
-    func row(_ t: String, _ w: String, _ ok: Bool, _ f: @escaping () -> Void) -> some View {
-        HStack { Image(systemName: ok ? "checkmark.circle.fill" : "circle").foregroundStyle(ok ? .green : .secondary); VStack(alignment: .leading) { Text(t).font(.system(size: 13, weight: .medium)); Text(w).font(.caption).foregroundStyle(.secondary) }; Spacer(); if !ok { Button("Allow…", action: f).controlSize(.small) } }
+    func row(_ t: String, _ w: String, _ ok: Bool, _ b: String? = "Allow…", _ f: @escaping () -> Void) -> some View {
+        HStack { Image(systemName: ok ? "checkmark.circle.fill" : "circle").foregroundStyle(ok ? .green : .secondary); VStack(alignment: .leading) { Text(t).font(.system(size: 13, weight: .medium)); Text(w).font(.caption).foregroundStyle(.secondary) }; Spacer(); if !ok, let b { Button(b, action: f).controlSize(.small) } }
     }
 }

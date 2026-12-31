@@ -2,6 +2,10 @@ import Foundation
 
 /// When somebody has finished, and what their words are for. No timers and no sound here, so it can all be tested.
 enum Talk {
+    /// The AI asks back which one or what is meant.
+    static func asksBack(_ s: String) -> Bool {
+        let l = s.lowercased(); return l.hasSuffix("?") && l.range(of: #"^(sorry,? |hmm,? )?which |(do|did) you mean|are you (asking about|referring to)|what are you referring to"#, options: .regularExpression) != nil
+    }
     /// Clearly work, or about the screen: a picture goes along at once, which is quicker. Otherwise only words go, and the AI looks if it finds that it must.
     static func needsScreen(_ s: String) -> Bool {
         let l = " " + s.lowercased().replacingOccurrences(of: "’", with: "'").map { $0.isLetter || $0.isNumber || $0 == "'" ? String($0) : " " }.joined().split(separator: " ").joined(separator: " ") + " "

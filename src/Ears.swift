@@ -14,9 +14,24 @@ final class Ears: @unchecked Sendable {
     private let q = DispatchQueue(label: "ears")
     private var engine: AVAudioEngine?, feed: AsyncStream<AnalyzerInput>.Continuation?, analyzer: SpeechAnalyzer?, conv: AVAudioConverter?, format: AVAudioFormat?
     private var done = "", live = "", changed = Date(), loud = Date.distantPast, turn = 0, timer: DispatchSourceTimer?, lastSound = Date(), ending = false
-    static let locale = Locale(identifier: "en-IN")
+    nonisolated(unsafe) static var locale = Locale(identifier: "en-US")
 
-    static func ready() async -> Bool { await SpeechTranscriber.installedLocales.contains { $0.identifier(.bcp47) == "en-IN" } }
+    /// The one they chose; else an English that is on the Mac already, their region's first; else their region's, to download; else American.
+    static func pick(chosen: String? = nil, region: String?, preferred: [String], known: [String], here: [String]) -> String {
+        let mine = [region.map { "en-" + $0 }].compactMap { $0 } + preferred.filter { $0.hasPrefix("en-") }
+        if let c = chosen, known.contains(c) { return c }
+        return mine.first { here.contains($0) } ?? here.first { $0.hasPrefix("en-") } ?? mine.first { known.contains($0) } ?? "en-US"
+    }
+    nonisolated(unsafe) static var kinds: [String] = []
+    static func ready() async -> Bool {
+        let known = await SpeechTranscriber.supportedLocales.map { $0.identifier(.bcp47) }, here = await SpeechTranscriber.installedLocales.map { $0.identifier(.bcp47) }
+        kinds = known.filter { $0.hasPrefix("en-") }.sorted()
+        let l = pick(chosen: UserDefaults.standard.string(forKey: "speech"), region: Locale.current.region?.identifier, preferred: Locale.preferredLanguages, known: known, here: here); locale = Locale(identifier: l); return here.contains(l)
+    }
+    /// Apple's own download, after the person pressed the button.
+    static func download() async throws {
+        if let r = try await AssetInventory.assetInstallationRequest(supporting: [SpeechTranscriber(locale: locale, preset: .progressiveTranscription)]) { try await r.downloadAndInstall() }
+    }
 
     /// `mic` off: the tests push sound in themselves.
     func start(mic: Bool = true) async throws {

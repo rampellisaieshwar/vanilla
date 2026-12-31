@@ -69,8 +69,12 @@ final class Brain: @unchecked Sendable {
 
     /// One request, to its end. It always comes back: with an answer, or with what went wrong.
     func request(_ said: String) async throws -> String {
+        let a = try await one(said); guard !looked, stepsDone == 0, Talk.asksBack(a) else { return a }
+        log(["event": "asked_back"]); return try await one(said, show: true)          // it hadn't looked: it is most likely about what is open
+    }
+    private func one(_ said: String, show: Bool = false) async throws -> String {
         let words = said
-        let t0 = Date(); var shot: Shot?; if Talk.needsScreen(said) { shot = try await body.look(display: nil, zoom: nil) }
+        let t0 = Date(); var shot: Shot?; if show || Talk.needsScreen(said) { shot = try await body.look(display: nil, zoom: nil) }
         if let shot { q.sync { size = CGSize(width: shot.image.width, height: shot.image.height) } }; let first = shot
         let limit = Task { try await Task.sleep(for: .seconds(240)); self.q.async { if self.waiting != nil { self.kill(); self.finish(.failure(Trouble("That took too long, so I stopped."))) } } }
         defer { limit.cancel() }
@@ -83,7 +87,7 @@ final class Brain: @unchecked Sendable {
             do { if p == nil { try start() } } catch { c.resume(throwing: error); return }
             waiting = c; turns += 1; seen = first != nil; if seen { pictures += 1 }; lastUse = Date()
             let before = fresh && !notes.isEmpty ? "Earlier in this talk:\n" + notes.suffix(6).joined(separator: "\n") + "\n\n" : ""
-            link?.ask("\(before)[\(first?.note ?? "No picture. Small talk or general knowledge: just answer. Anything you would have to ask back about, or that depends on what is open: call look first.")]\nThe person says: \(words)", first?.jpeg)
+            link?.ask("\(before)[\(show ? "Before you ask them: this is their screen. If it answers the question, answer. " : "")\(first?.note ?? "No picture. Small talk or general knowledge: just answer. Anything you would have to ask back about, or that depends on what is open: call look first.")]\nThe person says: \(words)", first?.jpeg)
         } }
         q.async { self.lastUse = Date(); self.notes.append("They said: \(words.prefix(300)) You answered: \(r.prefix(300))") }
         log(["event": "answered", "picture": q.sync { seen }, "seconds": round(Date().timeIntervalSince(t0) * 10) / 10])

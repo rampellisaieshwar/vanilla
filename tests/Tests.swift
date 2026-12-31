@@ -72,6 +72,15 @@ func runTests(_ a: [String]) -> Never {
 func isAsk(_ v: Verdict) -> Bool { if case .ask = v { return true }; return false }
 func isNo(_ v: Verdict) -> Bool { if case .refuse = v { return true }; return false }
 func rulesTest() {
+    for w in ["Which final do you mean: a World Cup, the IPL, or another one?", "Which cricket final do you mean?", "Did you mean the news page?"] { ok("asks back: \(w)", Talk.asksBack(w)) }
+    for w in ["I'm doing well, thanks! How are you?", "Want a quick riddle, a weird fact, or a tiny adventure?", "Telegram is open in Brave."] { ok("doesn't ask back: \(w)", !Talk.asksBack(w)) }
+    let known = ["en-US", "en-GB", "en-IN", "en-AU", "de-DE"]
+    ok("speech: Indian English in India", Ears.pick(region: "IN", preferred: ["en-US"], known: known, here: []) == "en-IN")
+    ok("speech: British in Britain", Ears.pick(region: "GB", preferred: [], known: known, here: ["en-US", "en-GB"]) == "en-GB")
+    ok("speech: what is there already comes first", Ears.pick(region: "US", preferred: ["en-US"], known: known, here: ["en-IN"]) == "en-IN")
+    ok("speech: the chosen one wins", Ears.pick(chosen: "en-AU", region: "US", preferred: [], known: known, here: ["en-IN"]) == "en-AU")
+    ok("speech: in Germany the English that is there", Ears.pick(region: "DE", preferred: ["de-DE"], known: known, here: ["de-DE", "en-GB"]) == "en-GB")
+    ok("speech: else American", Ears.pick(region: "DE", preferred: ["de-DE"], known: known, here: []) == "en-US")
     for w in ["Hi, how are you?", "What's going on?", "Hello", "Why is the sky blue?", "Tell me a joke", "How do I open a bank account?", "I'm tired today", "Thank you so much", "Good morning, what's up"] { ok("only talk: \(w)", !Talk.needsScreen(w)) }
     for w in ["Open the Telegram pin tab.", "Can you please open Brave", "Hey, send Rahul a message", "What's on my screen?", "Okay, now delete the GIF I sent here.", "Look at this", "What does this page say?", "Scroll down", "I want you to play some music", "What do you see?"] { ok("needs the screen: \(w)", Talk.needsScreen(w)) }
     func c(_ w: String, _ ax: String? = nil, _ seen: [String] = [], role: String? = nil, app: String? = "com.brave.Browser", risk: Bool = false) -> Verdict { Guard.click(what: w, risk: risk, axLabel: ax, axRole: role, seen: seen, app: app) }

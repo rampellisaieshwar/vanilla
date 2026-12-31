@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vanilla: say it, your Mac does it</title>
+<meta name="description" content="A free, open-source assistant for the Mac. It listens, looks at your screen, and clicks and types for you, with the Claude, ChatGPT or Gemini you already have.">
+<meta property="og:title" content="Vanilla: say it, your Mac does it">
+<meta property="og:description" content="A free, open-source voice assistant that uses your Mac for you.">
+<meta property="og:image" content="https://rampellisaieshwar.github.io/vanilla/icon.png">
+<meta name="theme-color" content="#2a180e">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="bar">
+  <a class="brand" href="#top"><img src="icon.png" alt="" width="34" height="34">Vanilla</a>
+  <nav aria-label="Main">
+    <a href="#asks">Safety</a>
+    <a href="#privacy">Privacy</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/rampellisaieshwar/vanilla">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <div class="hero-words">
+    <h1>Say it.<br>Your Mac <br class="wide">does it.</h1>
+    <p>Vanilla listens, looks at your screen, then clicks and types for you. It thinks with the Claude, ChatGPT or Gemini you already have.</p>
+    <div class="actions">
+      <a class="button" href="#install">Install Vanilla</a>
+      <span>Free and open source. Early beta.</span>
+    </div>
+  </div>
+
+  <figure class="demo" aria-label="Demo: Vanilla sends a message in a chat app, and asks you before it does">
+    <div class="window">
+      <div class="chrome" aria-hidden="true"><i></i><i></i><i></i><b>Messages</b></div>
+      <div class="chat">
+        <ul class="people" aria-hidden="true">
+          <li>Mom</li><li id="rahul">Rahul</li><li>Office group</li>
+        </ul>
+        <div class="thread">
+          <p class="bubble in">Are you on your way?</p>
+          <p class="bubble out" id="sent" hidden>I'll be ten minutes late.</p>
+          <div class="compose"><span id="draft"></span><button id="send" type="button" tabindex="-1" aria-hidden="true">Send</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="helper" id="helper" aria-live="polite">
+      <svg class="badge" id="badge" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="48" class="plate"/>
+        <g transform="translate(19 19) scale(.62)">
+          <path class="wafer" d="M9 9 68 34 34 68Z"/>
+          <path class="scoop" d="M69 30C97 34 99 62 80 80 62 99 34 97 30 69 32 60 40 66 43 58 45 48 54 54 57 45 60 34 66 40 69 30Z"/>
+        </g>
+        <text class="mark" x="50" y="68" text-anchor="middle">?</text>
+      </svg>
+      <div class="card">
+        <strong id="line">“Tell Rahul I'll be ten minutes late”</strong>
+        <div class="choice" id="choice" hidden><button type="button" id="yes">Allow</button><button type="button" id="no">Don't</button></div>
+        <small id="small"></small>
+      </div>
+    </div>
+    <figcaption>A drawing of a real task. <button type="button" id="again">Play again</button></figcaption>
+  </figure>
+</section>
+
+<section class="say">
+  <h2>Talk the way you talk</h2>
+  <ul>
+    <li><q>Open Brave and go to my pinned Telegram tab.</q><span>It finds the little icon by its logo.</span></li>
+    <li><q>Delete the GIF I sent here.</q><span>One question, then it's gone.</span></li>
+    <li><q>What does this page say about the final?</q><span>It reads your screen and tells you.</span></li>
+    <li><q>No, the other one.</q><span>Correct it halfway. It changes course.</span></li>
+    <li><q>Why is the sky blue?</q><span>Just a chat. No picture of your screen is sent.</span></li>
+  </ul>
+</section>
+
+<section class="asks" id="asks">
+  <div>
+    <h2>It asks before anything you can't take back</h2>
+    <p>Say yes, or click Allow. Your yes counts only for the screen you saw: if that changes, Vanilla looks again and asks again.</p>
+    <p class="plain">It's still an AI using your mouse, and it can get things wrong. Watch it with anything that matters. <kbd>Control</kbd> <kbd>Option</kbd> <kbd>Space</kbd> stops it.</p>
+  </div>
+  <dl>
+    <div><dt>Asks first</dt><dd>Send, post, buy, pay, delete, share, install, log out, and anything in System Settings</dd></div>
+    <div><dt>Just does it</dt><dd>Open, find, read, scroll, switch tabs, play</dd></div>
+    <div><dt>Refuses</dt><dd>Password apps, password fields and terminals</dd></div>
+  </dl>
+</section>
+
+<section class="privacy" id="privacy">
+  <h2>What leaves your Mac</h2>
+  <table>
+    <tbody>
+      <tr><th scope="row">Your voice</th><td>Stays on your Mac. Apple's speech recognition turns it into words there.</td></tr>
+      <tr><th scope="row">Your words</th><td>Go to the AI you picked: Anthropic, OpenAI or Google.</td></tr>
+      <tr><th scope="row">Pictures of your whole screen</th><td>Go to that same AI, only when you ask for work or about the screen. Password apps are left out.</td></tr>
+      <tr><th scope="row">Anything to us</th><td>Nothing. There is no server, no account and no tracking.</td></tr>
+    </tbody>
+  </table>
+  <p>Vanilla never reads your sign-in. It starts the company's own program on your Mac, under your login, and what you use counts toward your own plan. For Claude you can use an API key instead; <a href="https://code.claude.com/docs/en/legal-and-compliance">Anthropic asks apps made by others to use one</a>.</p>
+</section>
+
+<section class="install" id="install">
+  <h2>Install</h2>
+  <p class="needs">For Macs with Apple silicon and macOS 26 or newer. It understands English for now.</p>
+  <ol>
+    <li>
+      <h3>Have one of these, signed in</h3>
+      <p><a href="https://code.claude.com/docs">Claude Code</a>, <a href="https://developers.openai.com/codex">OpenAI Codex</a> or <a href="https://antigravity.google">Google Antigravity CLI</a>. One is enough, and you can switch in the menu.</p>
+    </li>
+    <li>
+      <h3>Paste this in Terminal</h3>
+      <div class="command"><code id="cmd">curl -fsSL https://rampellisaieshwar.github.io/vanilla/install.sh | zsh</code><button type="button" id="copy">Copy</button></div>
+      <p>It downloads Vanilla, checks the file and puts it in Applications. <a href="install.sh">Read the script</a>.</p>
+      <details><summary>Install without Terminal</summary><p><a href="https://github.com/rampellisaieshwar/vanilla/releases/latest/download/Vanilla.zip">Download Vanilla.zip</a>, open it, and move Vanilla to Applications. Apple hasn't checked this app, so macOS blocks it the first time. Open System Settings, then Privacy &amp; Security, and choose Open Anyway.</p></details>
+    </li>
+    <li>
+      <h3>Allow three things, then talk</h3>
+      <p>Microphone, Screen Recording and control of your Mac. Then press <kbd>Control</kbd> <kbd>Option</kbd> <kbd>Space</kbd>.</p>
+    </li>
+  </ol>
+</section>
+</main>
+
+<footer>
+  <p><a href="https://github.com/rampellisaieshwar/vanilla">Source code</a> <a href="https://github.com/rampellisaieshwar/vanilla/issues">Report a problem</a> <a href="https://github.com/rampellisaieshwar/vanilla/blob/main/LICENSE">MIT licence</a></p>
+  <p>Not made or endorsed by Anthropic, OpenAI, Google or Apple. Not related to the menu bar app Vanilla by Matthew Palmer.</p>
+</footer>
+<script src="demo.js"></script>
+</body>
+</html>

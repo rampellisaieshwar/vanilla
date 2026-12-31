@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 /// Who does the thinking. Each is the company's own program, unchanged, with the person's own sign-in; Vanilla never reads a sign-in.
 enum AI: String, CaseIterable {
@@ -13,6 +14,22 @@ enum AI: String, CaseIterable {
     }
     var model: String { if let m = ProcessInfo.processInfo.environment["VANILLA_MODEL"] { return m }; switch self { case .claude: return "sonnet"; case .opus: return "opus"; case .chatgpt: return "gpt-6.2-sol"; case .gemini: return "gemini-helium-low" } }
     func link() -> Link { switch self { case .claude, .opus: ClaudeLink(self); case .chatgpt: CodexLink(self); case .gemini: AgyLink(self) } }
+}
+
+/// A Claude API key, for who doesn't want to use a Claude plan. Kept in the Mac's keychain, and given only to Claude Code.
+enum Key {
+    private static let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "Vanilla", kSecAttrAccount as String: "Claude API key"]
+    static func read() -> String? {
+        #if TESTS
+        return ProcessInfo.processInfo.environment["TEST_KEY"]          // never the real keychain
+        #else
+        var o: CFTypeRef?; guard SecItemCopyMatching(q.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &o) == errSecSuccess, let d = o as? Data, let s = String(data: d, encoding: .utf8), !s.isEmpty else { return nil }; return s
+        #endif
+    }
+    @discardableResult static func save(_ s: String?) -> Bool {
+        SecItemDelete(q as CFDictionary); guard let s, !s.isEmpty else { return true }
+        return SecItemAdd(q.merging([kSecValueData as String: Data(s.utf8)]) { $1 } as CFDictionary, nil) == errSecSuccess
+    }
 }
 
 /// One way of talking to one company's program: lines of JSON in and out. Called on the brain's own queue only.
@@ -38,6 +55,7 @@ class Link {
     }
     func problem(_ s: String) -> Trouble {
         let l = s.lowercased(); func has(_ w: String...) -> Bool { w.contains { l.contains($0) } }
+        if has("api key") { return Trouble("\(ai.name) didn't take the API key. Check it in Vanilla's menu.") }
         if has("not logged in", "login", "sign in", "unauthorized", "401", "authenticat") { return Trouble("\(ai.name) isn't signed in. Open Terminal once and run: \(ai.tool)") }
         if has("usage limit", "rate limit", "quota", "limit reached", "429", "usagelimit") { return Trouble("Your \(ai.name) plan is used up for now.") }
         if has("network", "connection", "offline", "timed out", "unreachable") { return Trouble("I can't reach \(ai.name). Is the internet on?") }
@@ -50,7 +68,7 @@ final class ClaudeLink: Link {
         let cfg = String(data: try JSONSerialization.data(withJSONObject: ["mcpServers": ["mac": ["command": me, "args": ["mcp", dir + "/s"]]]]), encoding: .utf8)!
         p.arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-chrome", "--strict-mcp-config", "--mcp-config", cfg, "--tools", "", "--allowedTools", "mcp__mac__look,mcp__mac__act",
                        "--setting-sources", "", "--no-session-persistence", "--disable-slash-commands", "--model", ai.model, "--effort", "low", "--system-prompt", rules]
-        var e = Link.env(without: ["CLAUDECODE", "CLAUDE_CODE_", "ANTHROPIC_"]); e["MAX_MCP_OUTPUT_TOKENS"] = "60000"; e["MCP_TOOL_TIMEOUT"] = "400000"; p.environment = e
+        var e = Link.env(without: ["CLAUDECODE", "CLAUDE_CODE_", "ANTHROPIC_"]); e["MAX_MCP_OUTPUT_TOKENS"] = "60000"; e["MCP_TOOL_TIMEOUT"] = "400000"; if let k = Key.read() { e["ANTHROPIC_API_KEY"] = k }; p.environment = e
     }
     override func ask(_ text: String, _ jpeg: Data?) {
         write(["type": "user", "message": ["role": "user", "content": (jpeg.map { [["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": $0.base64EncodedString()]]] } ?? []) + [["type": "text", "text": text]] as [[String: Any]]]])
