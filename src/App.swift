@@ -27,6 +27,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     let mac = Mac(), ears = Ears(), mouth = Mouth(); lazy var brain = Brain(mac)
     var panel: NSPanel!, item: NSStatusItem!, hot: EventHotKeyRef?, reply: ((Bool) -> Void)?, lastTalk = Date(), clock: Timer?, hide: DispatchWorkItem?, round = 0, talking = Date.distantPast, asked = Date(), aimed: CGPoint?, pinned = false, moving = false, top: CGPoint?, log: Log!
     let store = UserDefaults.standard
+    var found: Update.Found?, updating = false
     var asking: UUID?
     // ---- work from the phone: /mac in Telegram, through AgentBridge
     var remote: String?, worker: Task<Void, Never>?
@@ -59,6 +60,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         }
     }
     var phone: Bool { store.bool(forKey: "phone") && Phone.token != nil }
+    let started = Date()
     var again = Date.distantPast, opening = false, byVoice = false
     var aloud: Bool { store.object(forKey: "aloud") as? Bool ?? true }
 
@@ -84,7 +86,10 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         ears.failed = { [weak self] s in DispatchQueue.main.async { guard let self else { return }; if self.mode == .off { self.ears.stop(); self.again = Date() + 30 } else { self.end(s) } } }
         ears.woke = { [weak self] in DispatchQueue.main.async { self?.woke() } }
         hotkey(); refresh(); draw()
-        Task { words = await Ears.ready(); if !ok { setup = true; show() } }
+        Task { words = await Ears.ready(); if !ok { setup = true; show() } else { greet() } }
+        #if UPDATETEST
+        Task { try? await Task.sleep(for: .seconds(2)); setup = false; words = true; found = try? await Update.look(); print("found", found?.version ?? "nothing"); updateNow(); try? await Task.sleep(for: .seconds(6)); try? it.write(toFile: "/tmp/vanilla-update-test.txt", atomically: true, encoding: .utf8); NSApp.terminate(nil) }
+        #endif
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
     }
     func applicationWillTerminate(_ n: Notification) { ears.stop(); mouth.hush(); brain.quit() }
@@ -96,8 +101,36 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         if setup { refresh(); if ok { setup = false; it = "Ready. \(how) and talk."; fade(8) } }
         if mode != .off, mode != .asking { place() }
         wait4()
+        if looks, !updating, started.timeIntervalSinceNow < -20, Date().timeIntervalSince(store.object(forKey: "looked") as? Date ?? .distantPast) > 86400 { lookForNew() }
         if mode == .listening, Date().timeIntervalSince(lastTalk) > 45 { end("Stopped listening. \(how) to start again.") }
     }
+
+    // ---- new versions
+    var looks: Bool { store.object(forKey: "looks") as? Bool ?? true }
+    var idle: Bool { mode == .off && !setup && remote == nil }
+    func lookForNew(asked: Bool = false) {
+        guard !updating else { return }; store.set(Date(), forKey: "looked"); if asked { it = "Looking for a new version."; fade(20) }
+        Task {
+            do { found = try await Update.look()
+                if let f = found { if asked || (idle && store.string(forKey: "told") != f.version) { store.set(f.version, forKey: "told"); it = "Vanilla \(f.version) is out. To get it, choose “Update to \(f.version)” in my menu."; fade(10) } }
+                else if asked { it = "You have the newest Vanilla, \(Update.current)."; fade(5) }
+            } catch { if asked { it = "\(error)"; fade(7) } }
+        }
+    }
+    @objc func lookNow() { if mode != .off { end("Stopped.") }; lookForNew(asked: true) }
+    @objc func flipLooks() { store.set(!looks, forKey: "looks") }
+    @objc func updateNow() {
+        guard let f = found, !updating else { return }; if mode != .off { end("Stopped.") }; updating = true; it = "Getting Vanilla \(f.version)…"; fade(600)
+        Task {
+            do { let new = try await Update.fetch(f), me = Bundle.main.bundleURL
+                // Somebody started to use it meanwhile: not under their hands.
+                while !idle { try await Task.sleep(for: .seconds(1)) }
+                try Update.swap(new, for: me); log.add(["event": "updated", "to": f.version]); Update.reopen(me)
+            } catch { updating = false; log.add(["event": "update_failed"]); it = "\(error)"; fade(10) }
+        }
+    }
+    /// Once, after an update.
+    func greet() { let was = store.string(forKey: "ran"); store.set(Update.current, forKey: "ran"); if let was, Update.newer(Update.current, than: was), idle { it = "Updated to Vanilla \(Update.current)."; fade(6) } }
 
     // ---- the wake phrase: off until the person chooses one
     var wake: String { store.string(forKey: "wake") ?? "" }
@@ -252,6 +285,9 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         for a in AI.allCases { let i = NSMenuItem(title: a.title + (a.program == nil ? " (needs \(a.toolName))" : ""), action: a.program == nil ? nil : #selector(pick), keyEquivalent: ""); i.target = self; i.state = brain.ai == a ? .on : .off; i.representedObject = a.rawValue; m.addItem(i) }
         m.addItem(.separator())
         add("Wait longer when I pause", #selector(flipSlow), on: ears.slow); let sp = NSMenuItem(title: "Your English", action: nil, keyEquivalent: ""), sm = NSMenu(); for k in Ears.kinds { let i = NSMenuItem(title: Locale.current.localizedString(forIdentifier: k) ?? k, action: #selector(pickSpeech), keyEquivalent: ""); i.target = self; i.representedObject = k; i.state = Ears.locale.identifier(.bcp47) == k ? .on : .off; sm.addItem(i) }; sp.submenu = sm; m.addItem(sp); let wi = NSMenuItem(title: "Wake phrase" + (wake.isEmpty ? "" : ": “\(wake)”"), action: nil, keyEquivalent: ""), wm = NSMenu(); for (t, v) in [("Off", ""), ("Hey Vanilla", "Hey Vanilla"), ("Your own…", "own")] { let i = NSMenuItem(title: t, action: #selector(pickWake), keyEquivalent: ""); i.target = self; i.representedObject = v; i.state = wake == v || (v == "own" && !["", "Hey Vanilla"].contains(wake)) ? .on : .off; wm.addItem(i) }; wi.submenu = wm; m.addItem(wi); add("Read answers aloud", #selector(flipAloud), on: aloud); if Phone.token != nil { add("Also ask on my phone (AgentBridge)", #selector(flipPhone), on: phone); add("Take work from my phone (/mac)", #selector(flipTakes), on: takes) }; add("Forget this conversation", #selector(forget)); add(hasKey ? "Claude API key: in use…" : "Use a Claude API key…", #selector(setKey)); add("Permissions…", #selector(openSetup)); m.addItem(.separator())
+        if let f = found { let i = NSMenuItem(title: updating ? "Updating to \(f.version)…" : "Update to \(f.version)", action: updating ? nil : #selector(updateNow), keyEquivalent: ""); i.target = self; m.addItem(i) }
+        else { add("Look for a new version", #selector(lookNow)) }
+        add("Look once a day", #selector(flipLooks), on: looks); m.addItem(.separator())
         let q = NSMenuItem(title: "Quit Vanilla", action: #selector(NSApplication.terminate), keyEquivalent: "q"); m.addItem(q)
     }
     @objc func menuToggle() { mode == .off ? begin() : end("Stopped.") }

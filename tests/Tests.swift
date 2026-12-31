@@ -65,13 +65,21 @@ func ok(_ n: String, _ x: Bool, _ more: String = "") { print(x ? "ok   " : "FAIL
 func runTests(_ a: [String]) -> Never {
     setvbuf(stdout, nil, _IOLBF, 0)
     let done = DispatchSemaphore(value: 0)
-    Task.detached { switch a.first { case "rules": rulesTest(); case "speech": await speech(Array(a.dropFirst())); case "wake": await wakeTest(a[1], Array(a.dropFirst(2))); case "task": await task(a[1]); case "worker": await worker(); case "eyes": await eyes(); case "card": await card(a[1]); case "mic": await micTest(); default: print("rules | speech files | task name") }; done.signal() }
+    Task.detached { switch a.first { case "rules": rulesTest(); case "speech": await speech(Array(a.dropFirst())); case "signed": do { try Update.check(URL(fileURLWithPath: a[1]), version: a[2], id: a[3], current: a[4]); print("accepted") } catch { print("refused: \(error)") }; case "wake": await wakeTest(a[1], Array(a.dropFirst(2))); case "task": await task(a[1]); case "worker": await worker(); case "eyes": await eyes(); case "card": await card(a[1]); case "mic": await micTest(); default: print("rules | speech files | task name") }; done.signal() }
     while done.wait(timeout: .now()) != .success { RunLoop.main.run(until: Date() + 0.05) }
     exit(bad == 0 ? 0 : 1)
 }
 func isAsk(_ v: Verdict) -> Bool { if case .ask = v { return true }; return false }
 func isNo(_ v: Verdict) -> Bool { if case .refuse = v { return true }; return false }
 func rulesTest() {
+    for (a, b, w) in [("0.3.0", "0.2.0", true), ("0.10.0", "0.9.9", true), ("1.0.0", "0.99.0", true), ("0.3.0", "0.3.0", false), ("0.2.9", "0.3.0", false), ("0.3", "0.2.0", false), ("9.x.1", "0.2.0", false), ("-1.0.0", "0.2.0", false)] { ok("newer: \(a) than \(b)", Update.newer(a, than: b) == w) }
+    func answer(_ tag: String, _ url: String, _ more: String = "") -> Data { Data("{\"tag_name\":\"\(tag)\",\"assets\":[{\"name\":\"Vanilla.zip.sha256\",\"browser_download_url\":\"x\"},{\"name\":\"Vanilla.zip\",\"browser_download_url\":\"\(url)\"}]\(more)}".utf8) }
+    let good = Update.from + "v0.3.0/Vanilla.zip"
+    ok("a new release is found", Update.read(answer("v0.3.0", good), current: "0.2.0") == .init(version: "0.3.0", zip: URL(string: good)!))
+    ok("the same one is not", Update.read(answer("v0.3.0", good), current: "0.3.0") == nil)
+    ok("a download from elsewhere is not", Update.read(answer("v0.3.0", "https://example.com/Vanilla.zip"), current: "0.2.0") == nil)
+    ok("a draft or a test release is not", Update.read(answer("v0.3.0", good, ",\"prerelease\":true"), current: "0.2.0") == nil && Update.read(answer("v0.3.0", good, ",\"draft\":true"), current: "0.2.0") == nil)
+    ok("nonsense is not", Update.read(Data("<html>".utf8), current: "0.2.0") == nil)
     for (h, w) in [("Okay, vanilla.", ""), ("Okay, vanilla. Open Brave", "Open Brave"), ("Hey Vanilla stop", "stop"), ("Hey then", "")] { ok("after waking: \(h)", Talk.rest("Hey Vanilla", in: h) == w, Talk.rest("Hey Vanilla", in: h)) }
     let scr = CGRect(x: 0, y: 55, width: 1800, height: 1075)
     for z in [CGSize(width: 90, height: 60), CGSize(width: 360, height: 420)] { for at in [nil, CGPoint(x: 1705, y: 0), CGPoint(x: -300, y: 1100)] as [CGPoint?] { ok("the setup card is whole on the screen", scr.contains(CGRect(origin: Spot.setup(size: z, screen: scr, at: at), size: z))) } }
