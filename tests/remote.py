@@ -11,7 +11,7 @@ try:
         if os.path.exists(RUN + "/hook_token"): break
         time.sleep(0.1)
     g["policy"].set_pin(RUN, "4711"); time.sleep(1)
-    app = subprocess.Popen([here + "/build/glider-tests", "worker"], env={**os.environ, "AB_RUN_DIR": RUN, "AB_HOOK_PORT": str(port + 1), "GLIDER_AI": ai, "GLIDER_JOBS": "2"}, stdout=subprocess.PIPE, text=True)
+    app = subprocess.Popen([here + "/build/vanilla-tests", "worker"], env={**os.environ, "AB_RUN_DIR": RUN, "AB_HOOK_PORT": str(port + 1), "VANILLA_AI": ai, "VANILLA_JOBS": "2"}, stdout=subprocess.PIPE, text=True)
     time.sleep(1.5); n = len(CALLS); send("/mac hi, how are you?"); told("Send your PIN", n); n = len(CALLS); send("4711"); told("On it", n)
     n = len(CALLS); first = app.stdout.readline(); check("a chat: answered, without a picture", "picture false" in first, first); time.sleep(1)
     n = len(CALLS); t = time.time(); send("/mac send Rahul a message, I will be ten minutes late")

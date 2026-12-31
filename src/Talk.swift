@@ -6,7 +6,7 @@ enum Talk {
     static func needsScreen(_ s: String) -> Bool {
         let l = " " + s.lowercased().replacingOccurrences(of: "’", with: "'").map { $0.isLetter || $0.isNumber || $0 == "'" ? String($0) : " " }.joined().split(separator: " ").joined(separator: " ") + " "
         if l.range(of: #" (on|at) (the|my|this) (screen|page|tab|window)|what (do|can) you see| look at (this|that|my|the)|(this|that) (page|tab|window|button|mail|email|message|chat|error)|(pinned|pin) tab| read (this|that|it out) "#, options: .regularExpression) != nil { return true }
-        let start = #"^ ((hey|hi|hello|ok|okay|so|now|and|then|also|please|just|yes|yeah|no|well|um|uh|glider|can you|could you|will you|would you|i want you to|i need you to|i want to|let's|go ahead and|go and|help me|help me to) )*"#
+        let start = #"^ ((hey|hi|hello|ok|okay|so|now|and|then|also|please|just|yes|yeah|no|well|um|uh|vanilla|can you|could you|will you|would you|i want you to|i need you to|i want to|let's|go ahead and|go and|help me|help me to) )*"#
         return l.range(of: start + #"(open|click|press|tap|type|write|send|reply|delete|remove|close|scroll|play|pause|resume|skip|search|find|go to|go back|go|switch|show me|show|select|copy|paste|save|download|upload|move|drag|minimi[sz]e|maximi[sz]e|quit|launch|start|turn|mute|unmute|book|order|buy|add|create|make|fill|submit|post|share|call|message|text|forward|refresh|reload|zoom|log|sign|check my|look|undo|redo|rename|install|set) "#, options: .regularExpression) != nil
     }
     static func plain(_ s: String) -> [String] {
@@ -19,7 +19,7 @@ enum Talk {
     /// Seconds of quiet that end it. Long after "and", "the", "open": there is more to come. Short after "stop" or "yes".
     static func patience(_ s: String, slow: Bool = false) -> Double {
         let w = plain(s), k = slow ? 1.5 : 1.0
-        switch Glider.read(s) { case .stop, .yes, .no, .end: return 0.55; default: break }
+        switch Vanilla.read(s) { case .stop, .yes, .no, .end: return 0.55; default: break }
         guard let l = w.last else { return 2 }
         if open.contains(l) || s.trimmingCharacters(in: .whitespaces).hasSuffix(",") || s.hasSuffix("…") { return 2.8 * k }
         if w.count <= 2 { return 1.7 * k }
@@ -42,9 +42,9 @@ enum Talk {
     }
     /// Two halves of one request.
     static func join(_ a: String, _ b: String) -> String { a.trimmingCharacters(in: CharacterSet(charactersIn: " .…,")) + " " + (b.first.map { String($0).lowercased() + b.dropFirst() } ?? "") }
-    /// Heard while Glider itself speaks: words that aren't its own are the person's. Numbers don't count: "nine" comes back as "9".
+    /// Heard while Vanilla itself speaks: words that aren't its own are the person's. Numbers don't count: "nine" comes back as "9".
     static func isPerson(_ heard: String, over own: String) -> Bool {
-        switch Glider.read(heard) { case .stop, .end, .no, .instead: return !plain(own).joined(separator: " ").contains(plain(heard).joined(separator: " ")); default: break }
+        switch Vanilla.read(heard) { case .stop, .end, .no, .instead: return !plain(own).joined(separator: " ").contains(plain(heard).joined(separator: " ")); default: break }
         let mine = Set(plain(own)), new = plain(heard).filter { w in !mine.contains(w) && w.count > 1 && w.first?.isNumber != true && !mine.contains { $0.hasPrefix(w) || (w.count > 3 && w.hasPrefix($0) && $0.count > 3) } }
         return new.count >= 2
     }

@@ -7,7 +7,7 @@ import SwiftUI
 
 enum Mode: String { case off = "Off", listening = "Listening", working = "Working", asking = "Needs your OK", speaking = "Speaking" }
 
-@MainActor final class Glider: NSObject, ObservableObject, NSApplicationDelegate, NSMenuDelegate {
+@MainActor final class Vanilla: NSObject, ObservableObject, NSApplicationDelegate, NSMenuDelegate {
     @Published var mode = Mode.off
     @Published var you = ""
     @Published var it = ""
@@ -45,7 +45,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     func work(_ id: String, _ text: String) {
         func no(_ s: String) { log.add(["event": "phone_job", "refused": true]); Task { await Phone.done(id, s, nil) } }
         refresh(); guard see, control, claude else { return no("I can't: a permission or the AI's program is missing on the Mac. Open me there.") }
-        guard !Glider.locked else { return no("The Mac is locked, so I can't see or do anything. Nothing was done.") }
+        guard !Vanilla.locked else { return no("The Mac is locked, so I can't see or do anything. Nothing was done.") }
         guard mode == .off, !setup else { return no("Somebody is using me at the Mac right now. Nothing was done.") }
         var a = IOPMAssertionID(0); IOPMAssertionDeclareUserActivity("Work from the phone" as CFString, kIOPMUserActiveLocal, &a)          // wakes the display
         round += 1; let me = round; remote = id; you = "From your phone: " + text; it = ""; question = ""; next = []; pinned = false; aimed = nil; now = "Starting"; mode = .working; asked = Date(); show(); draw(); log.add(["event": "phone_job"])
@@ -136,7 +136,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         default: break }
     }
     func said(_ s: String) {
-        let r = Glider.read(s); talking = .distantPast; lastTalk = Date()
+        let r = Vanilla.read(s); talking = .distantPast; lastTalk = Date()
         switch mode {
         case .listening:
             if r == .end { end("Bye. Press Control-Option-Space to start again.") } else if r == .stop { you = "" }
@@ -207,7 +207,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         panel.setFrameOrigin(.init(x: min(max(t.x - s.width / 2, v.minX + 4), v.maxX - s.width - 4), y: max(t.y - s.height, v.minY + 4))); moving = false }
     func show() { hide?.cancel(); if !panel.isVisible { panel.contentView?.layoutSubtreeIfNeeded(); place(first: true) }; panel.orderFrontRegardless() }
     func fade(_ s: Double) { show(); let w = DispatchWorkItem { [weak self] in if self?.mode == .off, self?.setup == false { self?.panel.orderOut(nil) } }; hide = w; DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w) }
-    func draw() { item.button?.image = NSImage(systemSymbolName: mode == .off ? "paperplane" : mode == .asking ? "exclamationmark.bubble.fill" : mode == .listening ? "waveform" : "paperplane.fill", accessibilityDescription: "Glider: \(mode.rawValue)") }
+    func draw() { item.button?.image = NSImage(systemSymbolName: mode == .off ? "paperplane" : mode == .asking ? "exclamationmark.bubble.fill" : mode == .listening ? "waveform" : "paperplane.fill", accessibilityDescription: "Vanilla: \(mode.rawValue)") }
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems(); func add(_ t: String, _ a: Selector, on: Bool = false, _ o: Any? = nil) { let i = NSMenuItem(title: t, action: a, keyEquivalent: ""); i.target = self; i.state = on ? .on : .off; i.representedObject = o; m.addItem(i) }
         add(mode == .off ? "Start listening (⌃⌥Space)" : "Stop", #selector(menuToggle)); m.addItem(.separator())
@@ -215,7 +215,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         for a in AI.allCases { let i = NSMenuItem(title: a.title + (a.program == nil ? " (needs \(a.toolName))" : ""), action: a.program == nil ? nil : #selector(pick), keyEquivalent: ""); i.target = self; i.state = brain.ai == a ? .on : .off; i.representedObject = a.rawValue; m.addItem(i) }
         m.addItem(.separator())
         add("Wait longer when I pause", #selector(flipSlow), on: ears.slow); add("Read answers aloud", #selector(flipAloud), on: aloud); if Phone.token != nil { add("Also ask on my phone (AgentBridge)", #selector(flipPhone), on: phone); add("Take work from my phone (/mac)", #selector(flipTakes), on: takes) }; add("Forget this conversation", #selector(forget)); add("Permissions…", #selector(openSetup)); m.addItem(.separator())
-        let q = NSMenuItem(title: "Quit Glider", action: #selector(NSApplication.terminate), keyEquivalent: "q"); m.addItem(q)
+        let q = NSMenuItem(title: "Quit Vanilla", action: #selector(NSApplication.terminate), keyEquivalent: "q"); m.addItem(q)
     }
     @objc func menuToggle() { mode == .off ? begin() : end("Stopped.") }
     @objc func pick(_ i: NSMenuItem) { if let s = i.representedObject as? String, let a = AI(rawValue: s) { store.set(s, forKey: "ai"); if mode != .off { end("Stopped.") }; brain.reset(); brain.ai = a; it = "Now with \(a.name). Your words and pictures of the screen go to \(a.company)."; fade(6) } }
@@ -228,7 +228,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     @objc func openSetup() { refresh(); setup = true; show(); if ok { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.fade(1) } } }
     func hotkey() {
         var t = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, me in let g = Unmanaged<Glider>.fromOpaque(me!).takeUnretainedValue(); DispatchQueue.main.async { g.toggle() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, me in let g = Unmanaged<Vanilla>.fromOpaque(me!).takeUnretainedValue(); DispatchQueue.main.async { g.toggle() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
         if RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey), EventHotKeyID(signature: 0x474C4944, id: 1), GetApplicationEventTarget(), 0, &hot) != noErr { it = "Control-Option-Space is taken by another app. Use the paper plane in the menu bar."; fade(8) }
     }
     // Each only after the person pressed its button.
@@ -242,13 +242,13 @@ func onMain<T>(_ f: @MainActor () -> T) -> T { Thread.isMainThread ? MainActor.a
 /// What kind of steps it did and how long they took. Never what was said, typed or seen.
 final class Log: @unchecked Sendable {
     let u: URL, q = DispatchQueue(label: "log")
-    init() { let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Glider"); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); u = d.appendingPathComponent("events.jsonl")
+    init() { let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Vanilla"); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); u = d.appendingPathComponent("events.jsonl")
         if let s = try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? Int, s > 500_000 { try? FileManager.default.removeItem(at: u) } }
     func add(_ e: [String: Any]) { q.async { var e = e; e["t"] = Int(Date().timeIntervalSince1970); guard var d = try? JSONSerialization.data(withJSONObject: e, options: .sortedKeys) else { return }; d.append(10)
         if let h = try? FileHandle(forWritingTo: self.u) { _ = try? h.seekToEnd(); try? h.write(contentsOf: d); try? h.close() } else { try? d.write(to: self.u) } } }
 }
 
-/// Glider's own sign: a small glowing sun with a paper plane. It breathes with your voice and turns while it works.
+/// Vanilla's own sign: a small glowing sun with a paper plane. It breathes with your voice and turns while it works.
 struct Sign: View {
     var mode: Mode, level: Float
     @State private var turn = false
@@ -263,7 +263,7 @@ struct Sign: View {
     }
 }
 struct Card: View {
-    @ObservedObject var g: Glider
+    @ObservedObject var g: Vanilla
     var line: String {
         switch g.mode { case .listening: return g.you.isEmpty ? (g.it.isEmpty ? "Listening" : g.it) : g.you; case .working: return g.now; case .asking: return g.question + "?"; default: return g.it.isEmpty ? "Bye" : g.it }
     }
@@ -272,12 +272,12 @@ struct Card: View {
     var body: some View {
         if g.setup {
             VStack(alignment: .leading, spacing: 9) {
-                HStack { Text("Set up Glider").font(.system(size: 13, weight: .semibold)); Spacer(); Button { g.setup = false; g.panel.orderOut(nil) } label: { Image(systemName: "xmark") }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Close") }
+                HStack { Text("Set up Vanilla").font(.system(size: 13, weight: .semibold)); Spacer(); Button { g.setup = false; g.panel.orderOut(nil) } label: { Image(systemName: "xmark") }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Close") }
                 setup
             }.fixedSize(horizontal: false, vertical: true).padding(14).frame(width: 360, alignment: .leading).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
         } else {
             VStack(spacing: -7) {
-                Sign(mode: g.mode, level: g.level).zIndex(1).onTapGesture { g.toggle() }.help("Click to stop or start").accessibilityLabel("Glider: \(g.mode.rawValue)")
+                Sign(mode: g.mode, level: g.level).zIndex(1).onTapGesture { g.toggle() }.help("Click to stop or start").accessibilityLabel("Vanilla: \(g.mode.rawValue)")
                 VStack(spacing: 5) {
                     HStack(alignment: .center, spacing: 9) {
                         Text(line).font(.system(size: 13.5, weight: .medium)).foregroundStyle(.white).lineLimit(6).multilineTextAlignment(.leading)
@@ -294,7 +294,7 @@ struct Card: View {
         row("Microphone", "to hear you", g.mic) { g.allowMic() }
         row("Screen Recording", "to see what you see", g.see) { g.allowSee() }
         row("Control your Mac", "to click and type", g.control) { g.allowControl() }
-        if !g.control, Mac.everyApp != nil { Text("In that list: +, pick Glider, then “Override System Protections” (not “Choose Apps”).").font(.caption).foregroundStyle(.secondary) }
+        if !g.control, Mac.everyApp != nil { Text("In that list: +, pick Vanilla, then “Override System Protections” (not “Choose Apps”).").font(.caption).foregroundStyle(.secondary) }
         if !g.claude { Text("\(g.brain.ai.toolName) isn't on this Mac yet. Pick another AI in the menu, or add it.").font(.caption).foregroundStyle(.red) }
         if !g.words { Text("The Mac's English (India) speech recognition isn't downloaded yet.").font(.caption).foregroundStyle(.red) }
         Text("While it works on a request, pictures of your whole screen go to \(g.brain.ai.company), on your \(g.brain.ai.name) plan. Your voice stays on this Mac.").font(.caption).foregroundStyle(.secondary)

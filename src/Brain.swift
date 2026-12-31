@@ -17,8 +17,8 @@ Never type passwords or codes, never solve "are you human" puzzles: ask the pers
 Your last message is read aloud. Always end with one: at most 15 words, plain, no markdown, saying what is now true ("Telegram is open in Brave.") or what stopped you. Never claim something you didn't see in the picture. When they ask about something on the screen, answer it from the picture. In a chat without the screen you may take up to 40 words. If you can't tell what they want, ask one short question.
 """
 
-let trace = ProcessInfo.processInfo.environment["GLIDER_TRACE"] == "1"          // for developers: what the AI's program says
-/// One open Claude Code session, on the person's own plan, with only Glider's two tools.
+let trace = ProcessInfo.processInfo.environment["VANILLA_TRACE"] == "1"          // for developers: what the AI's program says
+/// One open Claude Code session, on the person's own plan, with only Vanilla's two tools.
 final class Brain: @unchecked Sendable {
     let body: Body
     var ask: (String) async -> Bool = { _ in false }
@@ -101,9 +101,9 @@ final class Brain: @unchecked Sendable {
     /// Until the last request is over, so that the next one can begin.
     func idle() async { for _ in 0..<50 { if q.sync(execute: { waiting == nil }) { return }; try? await Task.sleep(for: .milliseconds(50)) } }
 
-    // ---- the tools. `Glider mcp <socket>`, started by Claude Code, only passes lines on; the work is done here, in the app that has the permissions.
+    // ---- the tools. `Vanilla mcp <socket>`, started by Claude Code, only passes lines on; the work is done here, in the app that has the permissions.
     private func listen() throws {
-        var t = Array((NSTemporaryDirectory() + "glider.XXXXXX").utf8CString); guard mkdtemp(&t) != nil else { throw Trouble("I can't make a temporary folder.") }        // only this user can enter it
+        var t = Array((NSTemporaryDirectory() + "vanilla.XXXXXX").utf8CString); guard mkdtemp(&t) != nil else { throw Trouble("I can't make a temporary folder.") }        // only this user can enter it
         dir = String(cString: t)
         listener = socket(AF_UNIX, SOCK_STREAM, 0); var a = sockaddr_un(); a.sun_family = sa_family_t(AF_UNIX); let path = dir + "/s"
         guard path.utf8.count < 104 else { throw Trouble("The temporary folder's name is too long.") }

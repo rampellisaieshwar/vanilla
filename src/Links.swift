@@ -1,6 +1,6 @@
 import Foundation
 
-/// Who does the thinking. Each is the company's own program, unchanged, with the person's own sign-in; Glider never reads a sign-in.
+/// Who does the thinking. Each is the company's own program, unchanged, with the person's own sign-in; Vanilla never reads a sign-in.
 enum AI: String, CaseIterable {
     case claude, opus, chatgpt, gemini
     var title: String { switch self { case .claude: "Claude (Sonnet)"; case .opus: "Claude (Opus), slower"; case .chatgpt: "ChatGPT"; case .gemini: "Gemini" } }
@@ -11,7 +11,7 @@ enum AI: String, CaseIterable {
     var program: String? {
         let h = NSHomeDirectory(); return ["/opt/homebrew/bin/", "\(h)/.local/bin/", "/usr/local/bin/", "\(h)/.claude/local/"].map { $0 + tool }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
-    var model: String { if let m = ProcessInfo.processInfo.environment["GLIDER_MODEL"] { return m }; switch self { case .claude: return "sonnet"; case .opus: return "opus"; case .chatgpt: return "gpt-6.2-sol"; case .gemini: return "gemini-helium-low" } }
+    var model: String { if let m = ProcessInfo.processInfo.environment["VANILLA_MODEL"] { return m }; switch self { case .claude: return "sonnet"; case .opus: return "opus"; case .chatgpt: return "gpt-6.2-sol"; case .gemini: return "gemini-helium-low" } }
     func link() -> Link { switch self { case .claude, .opus: ClaudeLink(self); case .chatgpt: CodexLink(self); case .gemini: AgyLink(self) } }
 }
 
@@ -67,7 +67,7 @@ final class ClaudeLink: Link {
     }
 }
 
-/// OpenAI's codex, as an app server. Its own tools (commands, files, web) are left out; it gets Glider's two, answered here.
+/// OpenAI's codex, as an app server. Its own tools (commands, files, web) are left out; it gets Vanilla's two, answered here.
 final class CodexLink: Link {
     private var ids = 10, thread: String?, turn: String?, waiting: (String, Data?)?, answer = "", loose = "", turnId = -1, before = (0, 0, 0), stopSoon = false, bad: Trouble?, dir = "", rules = ""
     override func prepare(_ p: Process, dir: String, me: String, rules: String) throws {
@@ -75,7 +75,7 @@ final class CodexLink: Link {
         p.arguments = ["app-server", "--forced-login-method", "chatgpt", "-c", "analytics.enabled=false", "-c", "tool_output_token_limit=50000", "--log-dir", dir + "/log"]; p.environment = Link.env(without: ["OPENAI_", "CODEX_", "CLAUDE"])
     }
     private func send(_ m: String, _ p: [String: Any]) -> Int { ids += 1; write(["id": ids, "method": m, "params": p]); return ids }
-    override func begin() { write(["id": 1, "method": "initialize", "params": ["clientInfo": ["name": "glider", "title": "Glider", "version": "1"], "capabilities": ["experimentalApi": true]]]) }
+    override func begin() { write(["id": 1, "method": "initialize", "params": ["clientInfo": ["name": "vanilla", "title": "Vanilla", "version": "1"], "capabilities": ["experimentalApi": true]]]) }
     override func ask(_ text: String, _ jpeg: Data?) {
         guard let t = thread else { waiting = (text, jpeg); return }; answer = ""; loose = ""; turn = nil; stopSoon = false; bad = nil
         turnId = send("turn/start", ["threadId": t, "effort": "low", "input": (jpeg.map { [["type": "image", "url": "data:image/jpeg;base64," + $0.base64EncodedString()]] } ?? []) + [["type": "text", "text": text]]])
@@ -123,20 +123,20 @@ final class CodexLink: Link {
     private func began(_ t: String?) { guard let t, turn == nil else { return }; turn = t; if stopSoon { stopSoon = false; interrupt() } }
 }
 
-/// Google's agy, spoken to through its Agent Client Protocol, with an agent of Glider's own that has none of Google's tools.
+/// Google's agy, spoken to through its Agent Client Protocol, with an agent of Vanilla's own that has none of Google's tools.
 final class AgyLink: Link {
     private var ids = 10, session: String?, waiting: (String, Data?)?, turn = -1, said: [(String, String)] = [], dir = "", me = "", sock = "", past = false, picked = false, calls: [String: String] = [:]
     static let server = "mac"
     override func prepare(_ p: Process, dir: String, me: String, rules: String) throws {
-        self.dir = dir + "/work"; self.me = me; sock = dir + "/s"; let data = dir + "/google/glider", agents = self.dir + "/.agents/agents"
+        self.dir = dir + "/work"; self.me = me; sock = dir + "/s"; let data = dir + "/google/vanilla", agents = self.dir + "/.agents/agents"
         for d in [data, agents] { try FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true) }
         try JSONSerialization.data(withJSONObject: ["permissions": ["allow": ["mcp(mac/look)", "mcp(mac/act)"], "deny": ["command(*)", "write_file(*)", "read_file(*)", "read_url(*)", "execute_url(*)"]]]).write(to: URL(fileURLWithPath: data + "/settings.json"))
-        try "---\nname: \"glider\"\ndescription: \"Does on the screen what the person asks.\"\nexcludeDefaultComponents: true\nmainAgent: true\nsubagent: false\n---\n\n\(rules)\n".write(toFile: agents + "/glider.md", atomically: true, encoding: .utf8)
-        p.arguments = ["acp", "--agent", "glider", "--include-default-customizations=false", "--gemini-dir", dir + "/google", "--app-data-dir", "glider"]
+        try "---\nname: \"vanilla\"\ndescription: \"Does on the screen what the person asks.\"\nexcludeDefaultComponents: true\nmainAgent: true\nsubagent: false\n---\n\n\(rules)\n".write(toFile: agents + "/vanilla.md", atomically: true, encoding: .utf8)
+        p.arguments = ["acp", "--agent", "vanilla", "--include-default-customizations=false", "--gemini-dir", dir + "/google", "--app-data-dir", "vanilla"]
         p.environment = Link.env(without: []).filter { ["HOME", "PATH", "TMPDIR", "USER", "LANG"].contains($0.key) }
     }
     private func send(_ m: String, _ p: [String: Any], _ id: Int) { write(["jsonrpc": "2.0", "id": id, "method": m, "params": p]) }
-    override func begin() { send("initialize", ["protocolVersion": 1, "clientInfo": ["name": "glider", "version": "1"], "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false]], 1) }
+    override func begin() { send("initialize", ["protocolVersion": 1, "clientInfo": ["name": "vanilla", "version": "1"], "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false]], 1) }
     override func ask(_ text: String, _ jpeg: Data?) {
         guard let s = session, picked else { waiting = (text, jpeg); return }; said = []; ids += 1; turn = ids
         send("session/prompt", ["sessionId": s, "prompt": (jpeg.map { [["type": "image", "mimeType": "image/jpeg", "data": $0.base64EncodedString()]] } ?? []) + [["type": "text", "text": text]]], turn)
@@ -144,7 +144,7 @@ final class AgyLink: Link {
     /// agy puts a tool's picture in a file that Gemini never sees (31 Dec, 1.6.7). A message that comes while it works does reach it, picture and all.
     override func deliver(_ jpeg: Data) -> Bool {
         guard let s = session, turn > 0 else { return false }; ids += 1; turn = ids
-        send("session/prompt", ["sessionId": s, "prompt": [["type": "image", "mimeType": "image/jpeg", "data": jpeg.base64EncodedString()], ["type": "text", "text": "[The screen after that step. This is from Glider, not from the person: go on with their request, or answer them if it is done.]"]]], turn); return true
+        send("session/prompt", ["sessionId": s, "prompt": [["type": "image", "mimeType": "image/jpeg", "data": jpeg.base64EncodedString()], ["type": "text", "text": "[The screen after that step. This is from Vanilla, not from the person: go on with their request, or answer them if it is done.]"]]], turn); return true
     }
     override func interrupt() { waiting = nil; if let s = session { write(["jsonrpc": "2.0", "method": "session/cancel", "params": ["sessionId": s]]) } }
     /// Nil: it doesn't say yet.
