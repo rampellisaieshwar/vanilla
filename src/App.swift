@@ -26,6 +26,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     let mac = Mac(), ears = Ears(), mouth = Mouth(); lazy var brain = Brain(mac)
     var panel: NSPanel!, item: NSStatusItem!, hot: EventHotKeyRef?, reply: ((Bool) -> Void)?, lastTalk = Date(), clock: Timer?, hide: DispatchWorkItem?, round = 0, talking = Date.distantPast, asked = Date(), aimed: CGPoint?, pinned = false, moving = false, top: CGPoint?, log: Log!
     let store = UserDefaults.standard
+    var again = Date.distantPast, opening = false, byVoice = false
     var aloud: Bool { store.object(forKey: "aloud") as? Bool ?? true }
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -47,7 +48,8 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         ears.heard = { [weak self] s in DispatchQueue.main.async { self?.hears(s) } }
         ears.said = { [weak self] s in DispatchQueue.main.async { self?.said(s) } }
         ears.level = { [weak self] l in DispatchQueue.main.async { self?.level = l } }
-        ears.failed = { [weak self] s in DispatchQueue.main.async { self?.end(s) } }
+        ears.failed = { [weak self] s in DispatchQueue.main.async { guard let self else { return }; if self.mode == .off { self.ears.stop(); self.again = Date() + 30 } else { self.end(s) } } }
+        ears.woke = { [weak self] in DispatchQueue.main.async { self?.woke() } }
         hotkey(); refresh(); draw()
         Task { words = await Ears.ready(); if !ok { setup = true; show() } }
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
@@ -57,9 +59,37 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     var ok: Bool { mic && see && control && claude && words }
     func refresh() { mic = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized; see = Mac.canSee(); control = Mac.canControl(); claude = brain.ai.program != nil }
     func tick() {
-        if setup { refresh(); if ok { setup = false; it = "Ready. Press Control-Option-Space and talk."; fade(8) } }
+        if setup, panel.isVisible, NSEvent.pressedMouseButtons == 0 { place() }
+        if setup { refresh(); if ok { setup = false; it = "Ready. \(how) and talk."; fade(8) } }
         if mode != .off, mode != .asking { place() }
-        if mode == .listening, Date().timeIntervalSince(lastTalk) > 45 { end("Stopped listening. Press Control-Option-Space to start again.") }
+        wait4()
+        if mode == .listening, Date().timeIntervalSince(lastTalk) > 45 { end("Stopped listening. \(how) to start again.") }
+    }
+
+    // ---- the wake phrase: off until the person chooses one
+    var wake: String { store.string(forKey: "wake") ?? "" }
+    var how: String { wake.isEmpty ? "Press Control-Option-Space" : "Say “\(wake)” or press Control-Option-Space" }
+    static var locked: Bool { (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false }
+    /// Every second: does the microphone wait for the phrase when it should, and only then?
+    func wait4() {
+        let should = !wake.isEmpty && mode == .off && !setup && mic && words && !Vanilla.locked && Date() > again
+        if should, !ears.open, !opening { opening = true; ears.phrase = wake; ears.waking = true; Task { do { try await ears.start() } catch { ears.stop(); again = Date() + 30 }; opening = false } }
+        else if !should, mode == .off, ears.open, ears.waking { ears.stop() }
+    }
+    func woke() {
+        guard mode == .off else { return }; refresh(); guard ok else { ears.stop(); setup = true; show(); return }
+        NSSound(named: "Pop")?.play(); log.add(["event": "woke"]); fresh(); byVoice = true
+    }
+    func fresh() { you = ""; it = ""; question = ""; next = []; pinned = false; aimed = nil; mode = .listening; lastTalk = Date(); show(); draw(); brain.warm() }
+    @objc func pickWake(_ i: NSMenuItem) {
+        var p = i.representedObject as? String ?? ""
+        if p == "own" {
+            let a = NSAlert(), f = NSTextField(frame: .init(x: 0, y: 0, width: 260, height: 24)); a.messageText = "Your own wake phrase"; a.informativeText = "Two to five English words, like “Hey Vanilla” or “Okay Jarvis”. A name nobody says by accident works best."; f.stringValue = wake; a.accessoryView = f
+            a.addButton(withTitle: "Use It"); a.addButton(withTitle: "Cancel"); a.window.initialFirstResponder = f; NSApp.activate()
+            while true { guard a.runModal() == .alertFirstButtonReturn else { return }; p = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines); guard let w = Talk.badPhrase(p) else { break }; a.informativeText = w }
+        }
+        if mode != .off { end("Stopped.") }; ears.stop(); store.set(p, forKey: "wake"); again = .distantPast
+        it = p.isEmpty ? "Wake phrase off. The microphone is on only after you press Control-Option-Space." : "Say “\(p)”. The microphone stays on for it. What you say before it stays on this Mac and isn't kept."; fade(9)
     }
 
     // ---- start, stop, and what was said
@@ -74,8 +104,9 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     }
     func begin() {
         refresh(); guard ok else { setup = true; show(); return }
-        you = ""; it = ""; question = ""; next = []; pinned = false; aimed = nil; mode = .listening; lastTalk = Date(); show(); draw(); brain.warm()
-        Task { do { try await ears.start() } catch { end("\(error)") } }
+        byVoice = false; fresh()
+        Task { while opening { try? await Task.sleep(for: .milliseconds(50)) }; guard mode == .listening else { return }; if ears.open { ears.stop() }; ears.phrase = ""
+            do { try await ears.start() } catch { end("\(error)") } }
     }
     func end(_ why: String) { round += 1; ears.quick = false; next = []; talking = .distantPast; ears.stop(); mouth.hush(); if mode == .working || mode == .asking { reply?(false); reply = nil; brain.stop() }; mode = .off; question = ""; you = ""; it = why; level = 0; draw(); fade(5) }
     func stop() { round += 1; next = []; brain.stop(); mode = .listening; it = "Stopped."; you = ""; lastTalk = Date(); talking = .distantPast; draw() }
@@ -104,10 +135,11 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         default: break }
     }
     func said(_ s: String) {
+        if byVoice { byVoice = false; ears.full() }
         let r = Vanilla.read(s); talking = .distantPast; lastTalk = Date()
         switch mode {
         case .listening:
-            if r == .end { end("Bye. Press Control-Option-Space to start again.") } else if r == .stop { you = "" }
+            if r == .end { end("Bye. \(how) to start again.") } else if r == .stop { you = "" }
             else if Talk.isFiller(s), !it.hasSuffix("?") { you = "" } else { ask(s) }
         case .working:
             if r == .stop { stop() } else if r == .end { end("Stopped.") }
@@ -155,7 +187,11 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     func flip(_ r: CGRect) -> CGRect { .init(x: r.minX, y: high - r.maxY, width: r.width, height: r.height) }
     /// Beside the window that is being worked in, near where it clicks, and never over that or the person's pointer.
     func place(first: Bool = false) {
-        guard !pinned || first, !setup, mode != .asking || first else { if setup, let v = NSScreen.main?.visibleFrame { move(.init(x: v.maxX - panel.frame.width - 16, y: v.minY + 16), slow: false) }; return }
+        if setup {                                              // under the menu bar at the right, beside System Settings; dragged: where the person put it, but whole
+            guard let v = (pinned ? panel.screen : nil)?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
+            return move(Spot.setup(size: panel.frame.size, screen: v, at: pinned ? panel.frame.origin : nil), slow: false)
+        }
+        guard !pinned || first, mode != .asking || first else { return }
         let w = mac.frontWindowFrame().map(flip), mouse = NSEvent.mouseLocation, p = aimed ?? w.map { CGPoint(x: $0.midX, y: $0.midY) } ?? mouse
         guard let v = (NSScreen.screens.first { $0.frame.contains(p) } ?? NSScreen.main)?.visibleFrame else { return }
         var avoid = [CGRect(x: mouse.x - 45, y: mouse.y - 45, width: 90, height: 90)]; if let a = aimed { avoid.append(CGRect(x: a.x - 90, y: a.y - 60, width: 180, height: 120)) }
@@ -167,7 +203,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         if slow { NSAnimationContext.runAnimationGroup({ $0.duration = 0.4; $0.timingFunction = .init(name: .easeInEaseOut); panel.animator().setFrameOrigin(o) }) { MainActor.assumeIsolated { self.moving = false } } } else { panel.setFrameOrigin(o); moving = false }
     }
     /// More or fewer words: the icon stays where it is, and the words grow under it.
-    func resized() { guard let t = top, !moving else { return }; moving = true; let s = panel.frame.size, v = (panel.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+    func resized() { if setup { if !moving { place() }; return }; guard let t = top, !moving else { return }; moving = true; let s = panel.frame.size, v = (panel.screen ?? NSScreen.main)?.visibleFrame ?? .zero
         panel.setFrameOrigin(.init(x: min(max(t.x - s.width / 2, v.minX + 4), v.maxX - s.width - 4), y: max(t.y - s.height, v.minY + 4))); moving = false }
     func show() { hide?.cancel(); if !panel.isVisible { panel.contentView?.layoutSubtreeIfNeeded(); place(first: true) }; panel.orderFrontRegardless() }
     func fade(_ s: Double) { show(); let w = DispatchWorkItem { [weak self] in if self?.mode == .off, self?.setup == false { self?.panel.orderOut(nil) } }; hide = w; DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w) }
@@ -178,7 +214,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         let head = NSMenuItem(title: "Who does the thinking", action: nil, keyEquivalent: ""); head.isEnabled = false; m.addItem(head)
         for a in AI.allCases { let i = NSMenuItem(title: a.title + (a.program == nil ? " (needs \(a.toolName))" : ""), action: a.program == nil ? nil : #selector(pick), keyEquivalent: ""); i.target = self; i.state = brain.ai == a ? .on : .off; i.representedObject = a.rawValue; m.addItem(i) }
         m.addItem(.separator())
-        add("Wait longer when I pause", #selector(flipSlow), on: ears.slow); let sp = NSMenuItem(title: "Your English", action: nil, keyEquivalent: ""), sm = NSMenu(); for k in Ears.kinds { let i = NSMenuItem(title: Locale.current.localizedString(forIdentifier: k) ?? k, action: #selector(pickSpeech), keyEquivalent: ""); i.target = self; i.representedObject = k; i.state = Ears.locale.identifier(.bcp47) == k ? .on : .off; sm.addItem(i) }; sp.submenu = sm; m.addItem(sp); add("Read answers aloud", #selector(flipAloud), on: aloud); add("Forget this conversation", #selector(forget)); add(hasKey ? "Claude API key: in use…" : "Use a Claude API key…", #selector(setKey)); add("Permissions…", #selector(openSetup)); m.addItem(.separator())
+        add("Wait longer when I pause", #selector(flipSlow), on: ears.slow); let sp = NSMenuItem(title: "Your English", action: nil, keyEquivalent: ""), sm = NSMenu(); for k in Ears.kinds { let i = NSMenuItem(title: Locale.current.localizedString(forIdentifier: k) ?? k, action: #selector(pickSpeech), keyEquivalent: ""); i.target = self; i.representedObject = k; i.state = Ears.locale.identifier(.bcp47) == k ? .on : .off; sm.addItem(i) }; sp.submenu = sm; m.addItem(sp); let wi = NSMenuItem(title: "Wake phrase" + (wake.isEmpty ? "" : ": “\(wake)”"), action: nil, keyEquivalent: ""), wm = NSMenu(); for (t, v) in [("Off", ""), ("Hey Vanilla", "Hey Vanilla"), ("Your own…", "own")] { let i = NSMenuItem(title: t, action: #selector(pickWake), keyEquivalent: ""); i.target = self; i.representedObject = v; i.state = wake == v || (v == "own" && !["", "Hey Vanilla"].contains(wake)) ? .on : .off; wm.addItem(i) }; wi.submenu = wm; m.addItem(wi); add("Read answers aloud", #selector(flipAloud), on: aloud); add("Forget this conversation", #selector(forget)); add(hasKey ? "Claude API key: in use…" : "Use a Claude API key…", #selector(setKey)); add("Permissions…", #selector(openSetup)); m.addItem(.separator())
         let q = NSMenuItem(title: "Quit Vanilla", action: #selector(NSApplication.terminate), keyEquivalent: "q"); m.addItem(q)
     }
     @objc func menuToggle() { mode == .off ? begin() : end("Stopped.") }

@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 import Speech
 
 /// Turns speech into words on this Mac (Apple's own recognizer), one request at a time: a pause ends it.
@@ -11,6 +12,10 @@ final class Ears: @unchecked Sendable {
     var cleanEcho = true
     var quick = false                               // only a yes or no is expected
     var hints: [String] = []
+    /// Set: it only waits for this phrase. What is said before it is dropped here, and nobody else gets it.
+    var phrase = "", waking = false, woke: () -> Void = {}
+    var open: Bool { q.sync { timer != nil } }
+    private var cut = false                         // the phrase is still in front of this request
     private let q = DispatchQueue(label: "ears")
     private var engine: AVAudioEngine?, feed: AsyncStream<AnalyzerInput>.Continuation?, analyzer: SpeechAnalyzer?, conv: AVAudioConverter?, format: AVAudioFormat?
     private var done = "", live = "", changed = Date(), loud = Date.distantPast, turn = 0, timer: DispatchSourceTimer?, lastSound = Date(), ending = false
@@ -45,14 +50,31 @@ final class Ears: @unchecked Sendable {
     private func openMic() throws {
         let e = AVAudioEngine(), n = e.inputNode
         // The Mac takes its own sound out of the microphone, so it can be talked over while it speaks.
-        if cleanEcho { try? n.setVoiceProcessingEnabled(true); n.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min) }
+        if waking { Ears.useOwnMic(n) } else if cleanEcho { try? n.setVoiceProcessingEnabled(true); n.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min) }
         let f = n.outputFormat(forBus: 0)
         guard f.sampleRate > 0 else { throw Trouble("I can't find a microphone.") }
         n.installTap(onBus: 0, bufferSize: 2048, format: f) { [weak self] b, _ in self?.push(b) }
         e.prepare(); try e.start(); q.sync { engine = e; lastSound = Date() }
     }
+    /// Bluetooth headphones play worse while their microphone is on, so waiting is done with the Mac's own.
+    private static func useOwnMic(_ n: AVAudioInputNode) {
+        func ask<T>(_ d: AudioObjectID, _ s: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope, _ v: T) -> T? { var a = AudioObjectPropertyAddress(mSelector: s, mScope: scope, mElement: 0), v = v, z = UInt32(MemoryLayout<T>.size); return AudioObjectGetPropertyData(d, &a, 0, nil, &z, &v) == noErr ? v : nil }
+        let all = AudioObjectID(kAudioObjectSystemObject), blue = [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE]
+        guard let now = ask(all, kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal, AudioObjectID(0)), blue.contains(ask(now, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, UInt32(0)) ?? 0) else { return }
+        var a = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: 0), z = UInt32(0); AudioObjectGetPropertyDataSize(all, &a, 0, nil, &z)
+        var ds = [AudioObjectID](repeating: 0, count: Int(z) / 4); AudioObjectGetPropertyData(all, &a, 0, nil, &z, &ds)
+        for d in ds where ask(d, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, UInt32(0)) == kAudioDeviceTransportTypeBuiltIn {
+            var s = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioDevicePropertyScopeInput, mElement: 0), n2 = UInt32(0); AudioObjectGetPropertyDataSize(d, &s, 0, nil, &n2)
+            if n2 > 0, let u = n.audioUnit { var id = d; AudioUnitSetProperty(u, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, 4); return }
+        }
+    }
+    /// After the first request of a talk that began with the phrase: the microphone that can be talked over.
+    func full() { q.async { [self] in guard let e = engine, !e.inputNode.isVoiceProcessingEnabled, cleanEcho else { return }; engine = nil
+        DispatchQueue.main.async { e.inputNode.removeTap(onBus: 0); e.stop(); do { try self.openMic() } catch { self.failed("The microphone stopped, and I can't open it again.") } } } }
+    /// The words without the phrase.
+    private var text: String { let t = (done + live).trimmingCharacters(in: .whitespacesAndNewlines); return cut ? Talk.rest(phrase, in: t) : t }
     func stop() {
-        let (e, f, a): (AVAudioEngine?, AsyncStream<AnalyzerInput>.Continuation?, SpeechAnalyzer?) = q.sync { turn += 1; timer?.cancel(); timer = nil; done = ""; live = ""; defer { engine = nil; feed = nil; analyzer = nil }; return (engine, feed, analyzer) }
+        let (e, f, a): (AVAudioEngine?, AsyncStream<AnalyzerInput>.Continuation?, SpeechAnalyzer?) = q.sync { turn += 1; timer?.cancel(); timer = nil; done = ""; live = ""; cut = false; waking = false; defer { engine = nil; feed = nil; analyzer = nil }; return (engine, feed, analyzer) }
         e?.inputNode.removeTap(onBus: 0); e?.stop(); f?.finish(); Task { await a?.cancelAndFinishNow() }
     }
     /// Forget what was heard so far: that was its own voice, or has been dealt with.
@@ -64,7 +86,7 @@ final class Ears: @unchecked Sendable {
         q.async { [self] in
             lastSound = Date()
             guard let format, let feed else { return }
-            if let d = c.floatChannelData { var s: Float = 0; for i in 0..<Int(c.frameLength) { s += d[0][i] * d[0][i] }; let r = sqrt(s / Float(max(1, c.frameLength))); level(r); if r > 0.012 { loud = Date() } }
+            if let d = c.floatChannelData { var s: Float = 0; for i in 0..<Int(c.frameLength) { s += d[0][i] * d[0][i] }; let r = sqrt(s / Float(max(1, c.frameLength))); if !waking { level(r) }; if r > 0.012 { loud = Date() } }
             if conv?.inputFormat != c.format { conv = AVAudioConverter(from: c.format, to: format); conv?.primeMethod = .none }
             guard let conv, let o = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(Double(c.frameLength) * format.sampleRate / c.format.sampleRate) + 64) else { return }
             var given = false; var err: NSError?
@@ -80,7 +102,7 @@ final class Ears: @unchecked Sendable {
     private func newTurn() async {
         let t = SpeechTranscriber(locale: Ears.locale, preset: .progressiveTranscription), a = SpeechAnalyzer(modules: [t])
         let (st, c) = AsyncStream<AnalyzerInput>.makeStream()
-        if !hints.isEmpty { let x = AnalysisContext(); x.contextualStrings[.general] = hints; try? await a.setContext(x) }
+        let known = (phrase.isEmpty ? [] : [phrase]) + (waking ? [] : hints); if !known.isEmpty { let x = AnalysisContext(); x.contextualStrings[.general] = known; try? await a.setContext(x) }
         let old: (AsyncStream<AnalyzerInput>.Continuation?, SpeechAnalyzer?, Int) = q.sync { let o = (feed, analyzer); feed = c; analyzer = a; done = ""; live = ""; ending = false; turn += 1; changed = Date(); return (o.0, o.1, turn) }
         old.0?.finish(); if let x = old.1 { Task { await x.cancelAndFinishNow() } }
         let me = old.2
@@ -88,21 +110,24 @@ final class Ears: @unchecked Sendable {
             do { for try await r in t.results { let s = String(r.text.characters), fin = r.isFinal
                 self?.q.async { guard let self, self.turn == me, !self.ending else { return }
                     if fin { self.done += s; self.live = "" } else { self.live = s }
-                    self.changed = Date(); let all = (self.done + self.live).trimmingCharacters(in: .whitespacesAndNewlines); if !all.isEmpty { self.heard(all) } } } } catch { self?.q.async { if self?.turn == me { self?.failed("The Mac's speech recognition stopped.") } } }
+                    self.changed = Date()
+                    if self.waking { guard Talk.after(self.phrase, in: self.done + self.live) != nil else { return }; self.waking = false; self.cut = true; self.woke() }
+                    let all = self.text; if !all.isEmpty { self.heard(all) } } } } catch { self?.q.async { if self?.turn == me { self?.failed("The Mac's speech recognition stopped.") } } }
         }
         do { try await a.start(inputSequence: st) } catch { failed("The Mac's speech recognition didn't start.") }
     }
     private func tick() {
-        let t = (done + live).trimmingCharacters(in: .whitespacesAndNewlines), wait = quick ? (Talk.plain(t).contains { Talk.yesWords.contains($0) || Talk.noWords.contains($0) } ? 0.65 : 1.5) : Talk.patience(t, slow: slow)
-        if !t.isEmpty, (Date().timeIntervalSince(loud) > wait && Date().timeIntervalSince(changed) > min(wait, 0.8)) || Date().timeIntervalSince(changed) > wait + 0.9 { end() }      // the second: a noisy room is never quiet
+        let t = text, wait = quick ? (Talk.plain(t).contains { Talk.yesWords.contains($0) || Talk.noWords.contains($0) } ? 0.65 : 1.5) : Talk.patience(t, slow: slow)
+        if !(done + live).isEmpty, (Date().timeIntervalSince(loud) > wait && Date().timeIntervalSince(changed) > min(wait, 0.8)) || Date().timeIntervalSince(changed) > wait + 0.9 { end() }      // the second: a noisy room is never quiet
         if let e = engine, Date().timeIntervalSince(lastSound) > 2.5 {             // a silent microphone still gives sound; none at all means it died: open it again
             lastSound = Date(); engine = nil
             DispatchQueue.main.async { e.inputNode.removeTap(onBus: 0); e.stop(); do { try self.openMic() } catch { self.failed("The microphone stopped, and I can't open it again.") } }
         }
     }
     private func end() {
-        let t = (done + live).trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty, !ending else { return }
-        ending = true; said(t); Task { await newTurn() }
+        let t = text; guard !(done + live).isEmpty, !ending else { return }
+        if t.isEmpty, cut, Date().timeIntervalSince(changed) < 1.5 { return }              // only the phrase so far
+        ending = true; let w = waking; cut = false; if !w, !t.isEmpty { said(t) }; Task { await newTurn() }
     }
 }
 

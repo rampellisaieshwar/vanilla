@@ -2,6 +2,37 @@ import Foundation
 
 /// When somebody has finished, and what their words are for. No timers and no sound here, so it can all be tested.
 enum Talk {
+    // ---- the wake phrase, if the person chose one
+    /// What was said after the phrase ("" when nothing yet), or nil if the phrase wasn't said. A letter or two may be misheard.
+    static func after(_ phrase: String, in heard: String) -> String? {
+        let p = plain(phrase).joined(); let raw = heard.split(whereSeparator: \.isWhitespace).map(String.init), n = plain(phrase).count; guard p.count >= 6 else { return nil }
+        let slack = p.count >= 14 ? 2 : 1
+        for i in raw.indices.reversed() { for k in [n, n - 1, n + 1] where k > 0 && i + k <= raw.count {
+            let w = raw[i..<(i + k)].map { plain($0).joined() }; guard !w.contains("") else { continue }
+            if apart(w.joined(), p) <= slack { return raw[(i + k)...].joined(separator: " ") }
+        } }
+        return nil
+    }
+    /// It has already woken, and then the Mac changed its mind about the words ("Okay, vanilla"): what follows the phrase all the same.
+    static func rest(_ phrase: String, in heard: String) -> String {
+        if let r = after(phrase, in: heard) { return r }
+        let raw = heard.split(whereSeparator: \.isWhitespace).map(String.init), p = plain(phrase); guard let l = p.last else { return heard }
+        if let i = raw.prefix(p.count + 1).lastIndex(where: { apart(plain($0).joined(), l) <= (l.count > 5 ? 1 : 0) }) { return raw[(i + 1)...].joined(separator: " ") }
+        return raw.count <= p.count ? "" : heard
+    }
+    static func apart(_ a: String, _ b: String) -> Int {
+        let x = Array(a), y = Array(b); guard abs(x.count - y.count) < 4 else { return 9 }; var d = Array(0...y.count)
+        for i in 0..<x.count { var last = d[0]; d[0] = i + 1; for j in 0..<y.count { let t = d[j + 1]; d[j + 1] = min(d[j + 1] + 1, d[j] + 1, last + (x[i] == y[j] ? 0 : 1)); last = t } }
+        return d[y.count]
+    }
+    /// Why a phrase of their own won't do, or nil.
+    static func badPhrase(_ s: String) -> String? {
+        let w = plain(s); if w.count < 2 || w.count > 5 { return "Use two to five words, like “Hey Vanilla”. One word alone comes up in normal talk." }
+        if w.joined().count < 7 { return "That is too short. It would wake up by mistake." }
+        if !w.joined().allSatisfy({ $0.isASCII && ($0.isLetter || $0 == "'") }) { return "Use English letters only, without numbers." }
+        if w.allSatisfy({ open.contains($0) || filler.contains($0) || yesWords.contains($0) || noWords.contains($0) }) { return "Those words come up in normal talk all the time. Add a name." }
+        return nil
+    }
     /// The AI asks back which one or what is meant.
     static func asksBack(_ s: String) -> Bool {
         let l = s.lowercased(); return l.hasSuffix("?") && l.range(of: #"^(sorry,? |hmm,? )?which |(do|did) you mean|are you (asking about|referring to)|what are you referring to"#, options: .regularExpression) != nil
@@ -56,6 +87,10 @@ enum Talk {
 
 /// Where the icon goes: beside the work, never on it. All in one coordinate system, whichever.
 enum Spot {
+    static func setup(size s: CGSize, screen v: CGRect, at o: CGPoint?) -> CGPoint {
+        let w = o ?? CGPoint(x: v.maxX - s.width - 16, y: v.maxY - s.height - 16)
+        return .init(x: max(v.minX + 4, min(w.x, v.maxX - s.width - 4)), y: max(v.minY + 4, min(w.y, v.maxY - s.height - 4)))
+    }
     static func score(_ r: CGRect, screen v: CGRect, window w: CGRect?, avoid: [CGRect], near: CGPoint?, now: CGPoint?) -> Double {
         let c = CGPoint(x: r.midX, y: r.midY), diag = hypot(v.width, v.height); func far(_ p: CGPoint) -> Double { hypot(p.x - c.x, p.y - c.y) / diag }
         var s = avoid.contains { $0.intersects(r) } ? 1000.0 : 0

@@ -24,6 +24,8 @@ Allow the things it lists, press **Control-Option-Space** and talk. A pause send
 
 It understands English only for now. Pick your kind of English and who does the thinking in the menu bar.
 
+**Wake phrase (off unless you turn it on):** menu > Wake phrase. Choose "Hey Vanilla" or type your own, two to five words. The microphone then stays on while Vanilla waits, so macOS shows its orange dot. Your Mac does the listening: what is said before the phrase goes to nobody and isn't kept. It doesn't listen while the Mac is locked.
+
 ## What it asks, and what it refuses
 
 - **Asks first:** send, post, buy, pay, delete, share, install, allow, log out, and anything in System Settings. One yes covers one whole deletion with its confirmation boxes. "For everyone", each message, each payment and each install are asked on their own.
