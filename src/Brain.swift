@@ -17,13 +17,14 @@ Never type passwords or codes, never solve "are you human" puzzles: ask the pers
 Your last message is read aloud. Always end with one: at most 15 words, plain, no markdown, saying what is now true ("Telegram is open in Brave.") or what stopped you. Never claim something you didn't see in the picture. When they ask about something on the screen, answer it from the picture. In a chat without the screen you may take up to 40 words. If you can't tell what they want, ask one short question.
 """
 
-let trace = ProcessInfo.processInfo.environment["GLIDER_TRACE"] == "1"          // for developers: what the AI's program says
-/// One open Claude Code session, on the person's own plan, with only Glider's two tools.
+let trace = ProcessInfo.processInfo.environment["VANILLA_TRACE"] == "1"          // for developers: what the AI's program says
+/// One open Claude Code session, on the person's own plan, with only Vanilla's two tools.
 final class Brain: @unchecked Sendable {
     let body: Body
     var ask: (String) async -> Bool = { _ in false }
     var doing: (String) -> Void = { _ in }
     var hold: () async -> Void = {}                  // waits while the person is still talking
+    var looked: Bool { q.sync { seen } }             // a picture was taken for the last request
     var stepsDone: Int { q.sync { did } }
     var log: ([String: Any]) -> Void = { _ in }
     var ai = AI.claude
@@ -68,8 +69,12 @@ final class Brain: @unchecked Sendable {
 
     /// One request, to its end. It always comes back: with an answer, or with what went wrong.
     func request(_ said: String) async throws -> String {
+        let a = try await one(said); guard !looked, stepsDone == 0, Talk.asksBack(a) else { return a }
+        log(["event": "asked_back"]); return try await one(said, show: true)          // it hadn't looked: it is most likely about what is open
+    }
+    private func one(_ said: String, show: Bool = false) async throws -> String {
         let words = said
-        let t0 = Date(); var shot: Shot?; if Talk.needsScreen(said) { shot = try await body.look(display: nil, zoom: nil) }
+        let t0 = Date(); var shot: Shot?; if show || Talk.needsScreen(said) { shot = try await body.look(display: nil, zoom: nil) }
         if let shot { q.sync { size = CGSize(width: shot.image.width, height: shot.image.height) } }; let first = shot
         let limit = Task { try await Task.sleep(for: .seconds(240)); self.q.async { if self.waiting != nil { self.kill(); self.finish(.failure(Trouble("That took too long, so I stopped."))) } } }
         defer { limit.cancel() }
@@ -82,7 +87,7 @@ final class Brain: @unchecked Sendable {
             do { if p == nil { try start() } } catch { c.resume(throwing: error); return }
             waiting = c; turns += 1; seen = first != nil; if seen { pictures += 1 }; lastUse = Date()
             let before = fresh && !notes.isEmpty ? "Earlier in this talk:\n" + notes.suffix(6).joined(separator: "\n") + "\n\n" : ""
-            link?.ask("\(before)[\(first?.note ?? "No picture. Small talk or general knowledge: just answer. Anything you would have to ask back about, or that depends on what is open: call look first.")]\nThe person says: \(words)", first?.jpeg)
+            link?.ask("\(before)[\(show ? "Before you ask them: this is their screen. If it answers the question, answer. " : "")\(first?.note ?? "No picture. Small talk or general knowledge: just answer. Anything you would have to ask back about, or that depends on what is open: call look first.")]\nThe person says: \(words)", first?.jpeg)
         } }
         q.async { self.lastUse = Date(); self.notes.append("They said: \(words.prefix(300)) You answered: \(r.prefix(300))") }
         log(["event": "answered", "picture": q.sync { seen }, "seconds": round(Date().timeIntervalSince(t0) * 10) / 10])
@@ -100,9 +105,9 @@ final class Brain: @unchecked Sendable {
     /// Until the last request is over, so that the next one can begin.
     func idle() async { for _ in 0..<50 { if q.sync(execute: { waiting == nil }) { return }; try? await Task.sleep(for: .milliseconds(50)) } }
 
-    // ---- the tools. `Glider mcp <socket>`, started by Claude Code, only passes lines on; the work is done here, in the app that has the permissions.
+    // ---- the tools. `Vanilla mcp <socket>`, started by Claude Code, only passes lines on; the work is done here, in the app that has the permissions.
     private func listen() throws {
-        var t = Array((NSTemporaryDirectory() + "glider.XXXXXX").utf8CString); guard mkdtemp(&t) != nil else { throw Trouble("I can't make a temporary folder.") }        // only this user can enter it
+        var t = Array((NSTemporaryDirectory() + "vanilla.XXXXXX").utf8CString); guard mkdtemp(&t) != nil else { throw Trouble("I can't make a temporary folder.") }        // only this user can enter it
         dir = String(cString: t)
         listener = socket(AF_UNIX, SOCK_STREAM, 0); var a = sockaddr_un(); a.sun_family = sa_family_t(AF_UNIX); let path = dir + "/s"
         guard path.utf8.count < 104 else { throw Trouble("The temporary folder's name is too long.") }

@@ -72,6 +72,15 @@ func runTests(_ a: [String]) -> Never {
 func isAsk(_ v: Verdict) -> Bool { if case .ask = v { return true }; return false }
 func isNo(_ v: Verdict) -> Bool { if case .refuse = v { return true }; return false }
 func rulesTest() {
+    for w in ["Which final do you mean: a World Cup, the IPL, or another one?", "Which cricket final do you mean?", "Did you mean the news page?"] { ok("asks back: \(w)", Talk.asksBack(w)) }
+    for w in ["I'm doing well, thanks! How are you?", "Want a quick riddle, a weird fact, or a tiny adventure?", "Telegram is open in Brave."] { ok("doesn't ask back: \(w)", !Talk.asksBack(w)) }
+    let known = ["en-US", "en-GB", "en-IN", "en-AU", "de-DE"]
+    ok("speech: Indian English in India", Ears.pick(region: "IN", preferred: ["en-US"], known: known, here: []) == "en-IN")
+    ok("speech: British in Britain", Ears.pick(region: "GB", preferred: [], known: known, here: ["en-US", "en-GB"]) == "en-GB")
+    ok("speech: what is there already comes first", Ears.pick(region: "US", preferred: ["en-US"], known: known, here: ["en-IN"]) == "en-IN")
+    ok("speech: the chosen one wins", Ears.pick(chosen: "en-AU", region: "US", preferred: [], known: known, here: ["en-IN"]) == "en-AU")
+    ok("speech: in Germany the English that is there", Ears.pick(region: "DE", preferred: ["de-DE"], known: known, here: ["de-DE", "en-GB"]) == "en-GB")
+    ok("speech: else American", Ears.pick(region: "DE", preferred: ["de-DE"], known: known, here: []) == "en-US")
     for w in ["Hi, how are you?", "What's going on?", "Hello", "Why is the sky blue?", "Tell me a joke", "How do I open a bank account?", "I'm tired today", "Thank you so much", "Good morning, what's up"] { ok("only talk: \(w)", !Talk.needsScreen(w)) }
     for w in ["Open the Telegram pin tab.", "Can you please open Brave", "Hey, send Rahul a message", "What's on my screen?", "Okay, now delete the GIF I sent here.", "Look at this", "What does this page say?", "Scroll down", "I want you to play some music", "What do you see?"] { ok("needs the screen: \(w)", Talk.needsScreen(w)) }
     func c(_ w: String, _ ax: String? = nil, _ seen: [String] = [], role: String? = nil, app: String? = "com.brave.Browser", risk: Bool = false) -> Verdict { Guard.click(what: w, risk: risk, axLabel: ax, axRole: role, seen: seen, app: app) }
@@ -111,8 +120,8 @@ func rulesTest() {
     let a1 = spot(left, nil), a2 = spot(CGRect(x: 900, y: 200, width: 860, height: 800), nil, a1); ok("goes beside the window, not on it", a1.intersection(left).area == 0 && a2.minX != a1.minX, "\(a1) \(a2)")
     for p in [CGPoint(x: 200, y: 1100), CGPoint(x: 1700, y: 100), CGPoint(x: 900, y: 600)] { let r = spot(full, p); ok("full screen, click at \(Int(p.x)),\(Int(p.y)): near it, not on it, on the screen", !r.intersects(CGRect(x: p.x - 90, y: p.y - 60, width: 180, height: 120)) && v.contains(r) && hypot(r.midX - p.x, r.midY - p.y) < 750, "\(r)") }
     let f = spot(full, nil); ok("full screen: never in the middle", hypot(f.midX - full.midX, f.midY - full.midY) > 350, "\(f)"); ok("doesn't wander without a reason", spot(left, nil, a1) == a1)
-    let said: [(String, Glider.Said)] = [("Stop.", .stop), ("Stop, stop.", .stop), ("Never mind.", .stop), ("That's all, thank you.", .end), ("Mute yourself.", .end), ("Yes.", .yes), ("Go ahead.", .yes), ("No.", .no), ("Don't.", .no), ("No, open the other one.", .instead("open the other one")), ("Wait, I meant WhatsApp.", .instead("i meant whatsapp")), ("Stop the music.", .instead("the music")), ("Open Telegram.", .request), ("Yes I think the meeting is at five", .request)]
-    for (s, w) in said { ok("“\(s)” is \(w)", Glider.read(s) == w, "\(Glider.read(s))") }
+    let said: [(String, Vanilla.Said)] = [("Stop.", .stop), ("Stop, stop.", .stop), ("Never mind.", .stop), ("That's all, thank you.", .end), ("Mute yourself.", .end), ("Yes.", .yes), ("Go ahead.", .yes), ("No.", .no), ("Don't.", .no), ("No, open the other one.", .instead("open the other one")), ("Wait, I meant WhatsApp.", .instead("i meant whatsapp")), ("Stop the music.", .instead("the music")), ("Open Telegram.", .request), ("Yes I think the meeting is at five", .request)]
+    for (s, w) in said { ok("“\(s)” is \(w)", Vanilla.read(s) == w, "\(Vanilla.read(s))") }
 }
 func speech(_ files: [String]) async {
     for f in files {
@@ -128,7 +137,7 @@ func speech(_ files: [String]) async {
 }
 /// What the card looks like in each state, as pictures.
 @MainActor func card(_ dir: String) {
-    func shot(_ n: String, _ f: (Glider) -> Void) { let g = Glider(); f(g); let r = ImageRenderer(content: Card(g: g).frame(width: 380).background(Color(red: 0.55, green: 0.65, blue: 0.75))); r.scale = 2
+    func shot(_ n: String, _ f: (Vanilla) -> Void) { let g = Vanilla(); f(g); let r = ImageRenderer(content: Card(g: g).frame(width: 380).background(Color(red: 0.55, green: 0.65, blue: 0.75))); r.scale = 2
         if let i = r.cgImage { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(dir)/\(n).png")) } }
     shot("1") { $0.setup = true; $0.mic = true; $0.claude = true; $0.words = true }; shot("2") { $0.mode = .listening; $0.you = "Open the pinned Telegram tab" }
     shot("3") { $0.mode = .working; $0.you = "Send Rahul a message, I'll be late"; $0.now = "Clicking Rahul" }; shot("4") { $0.mode = .asking; $0.you = "Send Rahul a message, I'll be late"; $0.question = "Click “Send”" }; shot("5") { $0.mode = .speaking; $0.you = "Open the pinned Telegram tab"; $0.it = "Telegram is open in Brave." }
@@ -146,7 +155,7 @@ func micTest() async {
     for i in 1...5 { do { n = 0; try await e.start(); try? await Task.sleep(for: .seconds(1)); let a = n; e.fresh(); try? await Task.sleep(for: .milliseconds(400)); n = 0; e.fresh(); try? await Task.sleep(for: .seconds(1)); ok("microphone round \(i): sound comes, and again after it has spoken", a > 5 && n > 5, "\(a) \(n)"); e.stop(); try? await Task.sleep(for: .milliseconds(300)) } catch { ok("microphone round \(i)", false, "\(error)") } }
 }
 func task(_ n: String) async {
-    let world = Pretend(["pinned": "news", "start": "desktop", "no": "telegram", "yes": "telegram", "changed": "telegram", "page": "news", "stop": "news", "delete": "whatsapp"][n] ?? "news"), b = Brain(world); b.ai = AI(rawValue: ProcessInfo.processInfo.environment["GLIDER_AI"] ?? "") ?? .claude; nonisolated(unsafe) var asked: [String] = [], did: [String] = []
+    let world = Pretend(["pinned": "news", "start": "desktop", "no": "telegram", "yes": "telegram", "changed": "telegram", "page": "news", "stop": "news", "delete": "whatsapp"][n] ?? "news"), b = Brain(world); b.ai = AI(rawValue: ProcessInfo.processInfo.environment["VANILLA_AI"] ?? "") ?? .claude; nonisolated(unsafe) var asked: [String] = [], did: [String] = []
     b.doing = { did.append($0) }; b.ask = { asked.append($0)
         if n == "changed" { if asked.count > 1 { return false }; world.chat = "Office group"; if ProcessInfo.processInfo.environment["ONLY_CHAT"] == nil { world.page = "news" }; return true }              // somebody switched the tab before the yes came
         return n == "yes" || n == "delete" }

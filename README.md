@@ -1,16 +1,54 @@
-# Glider
-Talk to your Mac; an AI looks at the screen and clicks for you. Pick who does the thinking in the menu: Claude (needs Claude Code), ChatGPT (needs OpenAI's Codex) or Gemini (needs Google's agy). Each uses the sign-in you already have there.
+<img src="docs/icon.png" width="96" alt="">
 
-Start: open `dist/Glider.app`, allow the three things it lists, press **Control-Option-Space** and talk. A pause sends it.
-It waits longer when your sentence isn't finished. Go on talking and it adds that; talk over it and it goes quiet.
-Same keys again: stop what it does, or cut off its voice. Say "stop", "no, the other one", or "that's all". It stops listening after 45 s of silence.
+# Vanilla
 
-It asks before: send, post, buy, pay, delete, share, install, allow, log out, anything in System Settings.
-One yes covers one whole deletion with its confirmation boxes (in that app, for a minute). "For everyone", each message, each payment and each install are asked on their own.
-A yes counts only for the screen it was given for: if that changed meanwhile, it looks again and asks again.
-It refuses: password apps, password fields, terminals.
-Goes to the AI you picked (Anthropic, OpenAI or Google): your words as text. Pictures of the whole screen go only when you ask for work or about the screen, not when you just chat. Password apps are left out of them.
-Stays here: your voice. `~/Library/Application Support/Glider/events.jsonl` has step types and timings, no words.
+**Say it. Your Mac does it.** A free, open-source assistant for the Mac: it listens, looks at your screen, and clicks and types for you. It thinks with the Claude, ChatGPT or Gemini you already have.
 
-`./build.sh` builds the app. `./test.sh` runs the tests on a pretend Mac (uses a little of your plan; GLIDER_AI=chatgpt or gemini picks another AI).
-Remove: quit it, delete this folder and the folder above, and take Glider out of the lists in Privacy & Security.
+[Website](https://rampellisaieshwar.github.io/vanilla/) · [Download](https://github.com/rampellisaieshwar/vanilla/releases/latest) · early beta
+
+## Install
+
+You need a Mac with Apple silicon, macOS 26 or newer, and **one** of these installed and signed in: [Claude Code](https://code.claude.com/docs), [OpenAI Codex](https://developers.openai.com/codex) or [Google Antigravity CLI](https://antigravity.google).
+
+```sh
+curl -fsSL https://rampellisaieshwar.github.io/vanilla/install.sh | zsh
+```
+
+Or download `Vanilla.zip`, move Vanilla to Applications and open it. Vanilla isn't notarised by Apple yet, so macOS blocks it the first time: go to System Settings > Privacy & Security and choose **Open Anyway**. After an update, macOS may ask for the permissions again for the same reason.
+
+Or build it yourself (needs Xcode's command line tools): `./build.sh`, then open `dist/Vanilla.app`.
+
+## Use
+
+Allow the things it lists, press **Control-Option-Space** and talk. A pause sends it, and it waits longer when your sentence isn't finished. Go on talking and it adds that; talk over it and it goes quiet. The same keys stop what it does. Say "stop", "no, the other one", or "that's all". It stops listening after 45 seconds of silence.
+
+It understands English only for now. Pick your kind of English and who does the thinking in the menu bar.
+
+## What it asks, and what it refuses
+
+- **Asks first:** send, post, buy, pay, delete, share, install, allow, log out, and anything in System Settings. One yes covers one whole deletion with its confirmation boxes. "For everyone", each message, each payment and each install are asked on their own.
+- **A yes counts only for the screen it was given for.** If that changed meanwhile, it looks again and asks again.
+- **Refuses:** password apps, password fields and terminals.
+
+It's an AI using your mouse, so it can still get things wrong. Watch it with anything that matters.
+
+## Where your things go
+
+| | |
+|---|---|
+| Your voice | Stays on the Mac. Apple's speech recognition turns it into words there. |
+| Your words | To the AI you picked: Anthropic, OpenAI or Google. |
+| Pictures of the whole screen | To the same AI, only when you ask for work or about the screen, not when you just chat. Password apps are left out. |
+| To me | Nothing. There is no server and no tracking. `~/Library/Application Support/Vanilla/events.jsonl` on your Mac has step types and timings, no words. |
+
+## Accounts
+
+Vanilla has no account of its own and never reads your sign-in. It starts the company's own, unchanged program on your Mac, under your own login. What you use counts toward your own plan.
+
+For Claude you can use an API key instead of a plan (menu > Use a Claude API key). Anthropic [asks apps made by others to use API keys](https://code.claude.com/docs/en/legal-and-compliance), so check which one is right for you.
+
+## For developers
+
+`./test.sh` runs the tests on a pretend Mac (uses a little of your plan; `VANILLA_AI=chatgpt` or `gemini` picks another AI). To remove Vanilla, quit it, put it and `~/Library/Application Support/Vanilla` in the Trash, and take it out of the lists in Privacy & Security.
+
+MIT licence. Not made or endorsed by Anthropic, OpenAI, Google or Apple, and not related to the menu bar app Vanilla by Matthew Palmer.

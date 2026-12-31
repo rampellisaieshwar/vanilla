@@ -44,7 +44,7 @@ final class Mac: Body {
 
     func look(display: Int?, zoom: CGRect?) async throws -> Shot {
         let c: SCShareableContent
-        do { c = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) } catch { throw Trouble("I can't see the screen: Screen Recording is off for Glider.") }
+        do { c = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) } catch { throw Trouble("I can't see the screen: Screen Recording is off for Vanilla.") }
         let ds = c.displays.sorted { $0.frame.minX < $1.frame.minX }
         let front = frontWindowFrame()
         guard let d = display.flatMap({ (1...max(1, ds.count)).contains($0) ? ds[$0 - 1] : nil })
@@ -125,7 +125,7 @@ final class Mac: Body {
                 guard x >= 0, y >= 0, x <= Double(img.width), y <= Double(img.height) else { return .refuse("(\(Int(x)), \(Int(y))) is outside the picture.") }
                 let p = at(x, y)
                 aim(p)
-                if ownPanel().insetBy(dx: -6, dy: -6).contains(p) { return .refuse("Glider's own panel is over that spot. Only the person presses its buttons. Scroll or move the window instead.") }
+                if ownPanel().insetBy(dx: -6, dy: -6).contains(p) { return .refuse("Vanilla's own panel is over that spot. Only the person presses its buttons. Scroll or move the window instead.") }
                 let u = under(p), v = Guard.click(what: s.what, risk: s.risk, axLabel: u.label, axRole: u.role, seen: Guard.words(in: img, at: CGPoint(x: x, y: y), scale: scale), app: u.app)
                 if case .refuse = v { return v }
                 if v != .go { out = v }
@@ -165,7 +165,7 @@ final class Mac: Body {
             try post(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: a.x + (p.x - a.x) * e, y: a.y + (p.y - a.y) * e), mouseButton: .left)); try await Task.sleep(for: .milliseconds(9)) }
     }
     func act(_ s: Step) async throws {
-        guard Mac.canControl() || s.kind == "wait" || s.kind == "open" else { throw Trouble("I can't click or type: that permission is off for Glider in System Settings.") }
+        guard Mac.canControl() || s.kind == "wait" || s.kind == "open" else { throw Trouble("I can't click or type: that permission is off for Vanilla in System Settings.") }
         switch s.kind {
         case "click":
             let p = at(s.x, s.y), right = s.button == "right"; try await move(to: p)
