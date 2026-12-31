@@ -24,6 +24,8 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     let mac = Mac(), ears = Ears(), mouth = Mouth(); lazy var brain = Brain(mac)
     var panel: NSPanel!, item: NSStatusItem!, hot: EventHotKeyRef?, reply: ((Bool) -> Void)?, lastTalk = Date(), clock: Timer?, hide: DispatchWorkItem?, round = 0, talking = Date.distantPast, asked = Date(), aimed: CGPoint?, pinned = false, moving = false, top: CGPoint?, log: Log!
     let store = UserDefaults.standard
+    var asking: UUID?
+    var phone: Bool { store.bool(forKey: "phone") && Phone.token != nil }
     var aloud: Bool { store.object(forKey: "aloud") as? Bool ?? true }
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -141,7 +143,11 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         guard mode == .working else { return false }
         question = w; mode = .asking; draw(); show(); let me = round
         missed = ""; ears.quick = true; ears.fresh(); if aloud { mouth.say("May I? " + w.prefix(120)) {} }
-        let r: Bool = await withCheckedContinuation { c in reply = { c.resume(returning: $0) }; DispatchQueue.main.asyncAfter(deadline: .now() + 90) { if me == self.round, self.mode == .asking, self.question == w { self.answer(false) } } }
+        let id = UUID(); asking = id; var far: Task<Void, Never>?
+        if phone { let a = brain.about, app = NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
+            far = Task { [weak self] in if let y = await Phone.ask(w, app: app, typed: a.typed, said: a.said), let self, !Task.isCancelled, self.asking == id, self.mode == .asking { self.log?.add(["event": "phone", "yes": y]); self.answer(y) } } }
+        defer { far?.cancel(); asking = nil }
+        let r: Bool = await withCheckedContinuation { c in reply = { c.resume(returning: $0) }; DispatchQueue.main.asyncAfter(deadline: .now() + (phone ? Phone.wait : 90)) { if self.asking == id, self.mode == .asking { self.answer(false) } } }
         return r && me == round
     }
     func answer(_ y: Bool) { guard let r = reply else { return }; reply = nil; ears.quick = false; missed = ""; question = ""; mouth.hush(); if mode == .asking { mode = .working; now = y ? "Going on" : "Not doing that" }; draw(); r(y) }
@@ -176,12 +182,13 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         let head = NSMenuItem(title: "Who does the thinking", action: nil, keyEquivalent: ""); head.isEnabled = false; m.addItem(head)
         for a in AI.allCases { let i = NSMenuItem(title: a.title + (a.program == nil ? " (needs \(a.toolName))" : ""), action: a.program == nil ? nil : #selector(pick), keyEquivalent: ""); i.target = self; i.state = brain.ai == a ? .on : .off; i.representedObject = a.rawValue; m.addItem(i) }
         m.addItem(.separator())
-        add("Wait longer when I pause", #selector(flipSlow), on: ears.slow); add("Read answers aloud", #selector(flipAloud), on: aloud); add("Forget this conversation", #selector(forget)); add("Permissions…", #selector(openSetup)); m.addItem(.separator())
+        add("Wait longer when I pause", #selector(flipSlow), on: ears.slow); add("Read answers aloud", #selector(flipAloud), on: aloud); if Phone.token != nil { add("Also ask on my phone (AgentBridge)", #selector(flipPhone), on: phone) }; add("Forget this conversation", #selector(forget)); add("Permissions…", #selector(openSetup)); m.addItem(.separator())
         let q = NSMenuItem(title: "Quit Glider", action: #selector(NSApplication.terminate), keyEquivalent: "q"); m.addItem(q)
     }
     @objc func menuToggle() { mode == .off ? begin() : end("Stopped.") }
     @objc func pick(_ i: NSMenuItem) { if let s = i.representedObject as? String, let a = AI(rawValue: s) { store.set(s, forKey: "ai"); if mode != .off { end("Stopped.") }; brain.reset(); brain.ai = a; it = "Now with \(a.name). Your words and pictures of the screen go to \(a.company)."; fade(6) } }
     @objc func flipAloud() { store.set(!aloud, forKey: "aloud") }
+    @objc func flipPhone() { let on = !phone; store.set(on, forKey: "phone"); it = on ? "I'll also ask in your Telegram. The question, your words and what I typed go there." : "I'll only ask here."; fade(7) }
     @objc func flipSlow() { ears.slow.toggle(); store.set(ears.slow, forKey: "slow") }
     @objc func forget() { if mode != .off { end("Forgotten.") }; brain.reset() }
     @objc func openSetup() { refresh(); setup = true; show(); if ok { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.fade(1) } } }
