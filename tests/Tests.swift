@@ -65,13 +65,20 @@ func ok(_ n: String, _ x: Bool, _ more: String = "") { print(x ? "ok   " : "FAIL
 func runTests(_ a: [String]) -> Never {
     setvbuf(stdout, nil, _IOLBF, 0)
     let done = DispatchSemaphore(value: 0)
-    Task.detached { switch a.first { case "rules": rulesTest(); case "speech": await speech(Array(a.dropFirst())); case "task": await task(a[1]); case "worker": await worker(); case "eyes": await eyes(); case "card": await card(a[1]); case "mic": await micTest(); default: print("rules | speech files | task name") }; done.signal() }
+    Task.detached { switch a.first { case "rules": rulesTest(); case "speech": await speech(Array(a.dropFirst())); case "wake": await wakeTest(a[1], Array(a.dropFirst(2))); case "task": await task(a[1]); case "worker": await worker(); case "eyes": await eyes(); case "card": await card(a[1]); case "mic": await micTest(); default: print("rules | speech files | task name") }; done.signal() }
     while done.wait(timeout: .now()) != .success { RunLoop.main.run(until: Date() + 0.05) }
     exit(bad == 0 ? 0 : 1)
 }
 func isAsk(_ v: Verdict) -> Bool { if case .ask = v { return true }; return false }
 func isNo(_ v: Verdict) -> Bool { if case .refuse = v { return true }; return false }
 func rulesTest() {
+    for (h, w) in [("Okay, vanilla.", ""), ("Okay, vanilla. Open Brave", "Open Brave"), ("Hey Vanilla stop", "stop"), ("Hey then", "")] { ok("after waking: \(h)", Talk.rest("Hey Vanilla", in: h) == w, Talk.rest("Hey Vanilla", in: h)) }
+    let scr = CGRect(x: 0, y: 55, width: 1800, height: 1075)
+    for z in [CGSize(width: 90, height: 60), CGSize(width: 360, height: 420)] { for at in [nil, CGPoint(x: 1705, y: 0), CGPoint(x: -300, y: 1100)] as [CGPoint?] { ok("the setup card is whole on the screen", scr.contains(CGRect(origin: Spot.setup(size: z, screen: scr, at: at), size: z))) } }
+    for (h, w) in [("Hey Vanilla", ""), ("Hey, vanilla, open Brave.", "open Brave."), ("So I told him hey Vanilla what's the time?", "what's the time?"), ("Hey Vanila open it", "open it"), ("Heyvanilla stop", "stop")] { ok("wakes: \(h)", Talk.after("Hey Vanilla", in: h) == w, "\(Talk.after("Hey Vanilla", in: h) ?? "nil")") }
+    for h in ["I like vanilla ice cream", "Hey, what a day", "Hey Priya, open the door", "a van in the village", ""] { ok("sleeps on: \(h)", Talk.after("Hey Vanilla", in: h) == nil) }
+    for p in ["Vanilla", "hey", "go on then", "Hey 123 four", "a b"] { ok("phrase refused: \(p)", Talk.badPhrase(p) != nil) }
+    for p in ["Hey Vanilla", "Okay Jarvis", "Hello my friend Edith"] { ok("phrase fine: \(p)", Talk.badPhrase(p) == nil) }
     for w in ["Which final do you mean: a World Cup, the IPL, or another one?", "Which cricket final do you mean?", "Did you mean the news page?"] { ok("asks back: \(w)", Talk.asksBack(w)) }
     for w in ["I'm doing well, thanks! How are you?", "Want a quick riddle, a weird fact, or a tiny adventure?", "Telegram is open in Brave."] { ok("doesn't ask back: \(w)", !Talk.asksBack(w)) }
     let known = ["en-US", "en-GB", "en-IN", "en-AU", "de-DE"]
@@ -133,6 +140,17 @@ func speech(_ files: [String]) async {
         while a.framePosition < a.length { let b = AVAudioPCMBuffer(pcmFormat: f0, frameCapacity: 2048)!; try? a.read(into: b, frameCount: 2048); if b.frameLength == 0 { break }; await feed(b) }
         spoken = Date(); for _ in 0..<Int(3 * f0.sampleRate / 2048) { let b = AVAudioPCMBuffer(pcmFormat: f0, frameCapacity: 2048)!; b.frameLength = 2048; await feed(b); if !got.isEmpty { break } }
         e.stop(); if e.quick { let n = Int((f as NSString).lastPathComponent.dropFirst().prefix(1)) ?? 0; ok("means \(n == 5 ? "no" : "yes"): “\(got.first ?? "")”", Talk.answer(got.first ?? "", asked: "Click “Send”") == (n != 5)); continue }; ok("\((f as NSString).lastPathComponent): “\(got.joined(separator: " | "))” · captions \(caps) · sent \(String(format: "%.1f", at.timeIntervalSince(spoken))) s after the last word", got.count == 1 && caps > 0)
+    }
+}
+/// Sound files through the waiting microphone: "no…" files must not wake it, the others must, with the words after the phrase.
+func wakeTest(_ phrase: String, _ files: [String]) async {
+    _ = await Ears.ready()
+    for f in files { guard let a = try? AVAudioFile(forReading: URL(fileURLWithPath: f)) else { ok("file \(f)", false); continue }
+        let e = Ears(); nonisolated(unsafe) var woke: Date?, got = ""; e.phrase = phrase; e.waking = true; e.woke = { woke = Date() }; e.said = { got += $0 }; do { try await e.start(mic: false) } catch { ok("starts", false, "\(error)"); return }
+        let f0 = a.processingFormat; func feed(_ b: AVAudioPCMBuffer) async { e.push(b); try? await Task.sleep(for: .seconds(Double(b.frameLength) / f0.sampleRate)) }
+        while a.framePosition < a.length { let b = AVAudioPCMBuffer(pcmFormat: f0, frameCapacity: 2048)!; try? a.read(into: b, frameCount: 2048); if b.frameLength == 0 { break }; await feed(b) }
+        for _ in 0..<Int(4 * f0.sampleRate / 2048) { let b = AVAudioPCMBuffer(pcmFormat: f0, frameCapacity: 2048)!; b.frameLength = 2048; await feed(b); if !got.isEmpty { break } }
+        e.stop(); let n = (f as NSString).lastPathComponent, no = n.hasPrefix("no"), only = n.hasPrefix("only"); ok("\(n): \(woke == nil ? "sleeps" : "woke"), then “\(got)”", no ? woke == nil && got.isEmpty : woke != nil && (only ? got.isEmpty : !got.isEmpty && !got.lowercased().contains("vanil")))
     }
 }
 /// What the card looks like in each state, as pictures.
