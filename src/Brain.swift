@@ -31,7 +31,9 @@ final class Brain: @unchecked Sendable {
     private let q = DispatchQueue(label: "brain"), out = DispatchQueue(label: "brain.write")
     private var waiting: CheckedContinuation<String, Error>?, gen = 0, notes: [String] = []
     private var size = CGSize(width: 1440, height: 936)       // of the last whole picture
-    private var stopped = false, number = 0, did = 0, grant: Grant?, words = ""
+    private var stopped = false, number = 0, did = 0, grant: Grant?, words = "", typed = ""
+    /// For a question that is read away from the Mac: what was asked for, and what was typed last.
+    var about: (said: String, typed: String) { q.sync { (words, typed) } }
     private(set) var spent: [String: Int] = [:]      // tokens of the last request
     init(_ b: Body) { body = b }
 
@@ -70,7 +72,7 @@ final class Brain: @unchecked Sendable {
         defer { limit.cancel() }
         let r: String = try await withCheckedThrowingContinuation { c in q.async { [self] in
             guard waiting == nil else { c.resume(throwing: Trouble("I'm still busy.")); return }
-            stopped = false; number += 1; did = 0; grant = nil; self.words = said
+            stopped = false; number += 1; did = 0; grant = nil; typed = ""; self.words = said
             if p != nil, pictures > 20 || Date().timeIntervalSince(lastUse) > 900 { kill() }         // a long talk gets slow and dear
             if Date().timeIntervalSince(lastUse) > 3600 { notes = [] }
             let fresh = p == nil || pictures == 0; if !dir.isEmpty, p == nil { for d in ["work", "google", "log"] { try? FileManager.default.removeItem(atPath: dir + "/" + d) } }      // what a program kept of the last talk
@@ -171,11 +173,16 @@ final class Brain: @unchecked Sendable {
                 case .ask(let w):
                     let here = body.place
                     if q.sync(execute: { grant?.covers(w, place: here, words: words) ?? false }) { log(["event": "covered", "step": s.kind]); break }
-                    let yes = await ask(w); if yes { q.sync { grant = Grant(yesTo: w, place: here) } }; log(["event": "asked", "step": s.kind, "yes": yes])
+                    let then = body.last, yes = await ask(w); log(["event": "asked", "step": s.kind, "yes": yes])
                     if isStopped { return ("The person stopped this. Do nothing more.", nil) }
                     if !yes { return ("The person said no to: \(w). Stop here and don't try another way. Done before that: \(did.isEmpty ? "nothing" : did.joined(separator: ", ")).", nil) }
+                    // A yes is for what was on the screen when it was asked. Somebody may have taken minutes to answer.
+                    try await body.refresh(); if case .ask(let now) = body.check(s), now == w, body.place == here, try await still(then, s) { q.sync { grant = Grant(yesTo: w, place: here) } }
+                    else { log(["event": "changed", "step": s.kind]); return ("Not done: they said yes to: \(w), but the screen changed before that. Look at this new picture. If it is still right, do the step again; they will be asked again. Done before that: \(did.isEmpty ? "nothing" : did.joined(separator: ", ")).", try? await body.look(display: nil, zoom: nil)) }
+                    if isStopped { return ("The person stopped this. Do nothing more.", nil) }
                 case .go: break
                 }
+                if s.kind == "type" { q.sync { typed = s.text } }
                 try await body.act(s); did.append(s.kind); q.sync { self.did += 1 }; log(["event": "step", "step": s.kind, "ms": Int(Date().timeIntervalSince(t) * 1000)])
                 if i < steps.count - 1 { try await Task.sleep(for: .milliseconds(s.kind == "open" ? 900 : 90)) }
             }
@@ -184,6 +191,12 @@ final class Brain: @unchecked Sendable {
     }
     /// Gemini was taught to point on a scale of 0 to 1000; in pixels it is often just beside the thing (31 Dec).
     private func unit() -> CGSize { ai == .gemini ? q.sync { CGSize(width: size.width / 1000, height: size.height / 1000) } : CGSize(width: 1, height: 1) }
+    private func still(_ then: CGImage?, _ s: Step) async throws -> Bool {
+        guard let then, let now = body.last else { return false }
+        if s.kind == "click" || s.kind == "drag", !Same.around(CGPoint(x: s.x, y: s.y), then, now) { return false }
+        if Same.screen(then, now) { return true }
+        try await Task.sleep(for: .milliseconds(400)); try await body.refresh(); return body.last.map { Same.screen(then, now, later: $0) } ?? false
+    }
     /// The picture once the screen has stopped changing, or after 2 seconds.
     private func settled(after k: String) async throws -> Shot {
         try await Task.sleep(for: .milliseconds(k == "open" ? 800 : 300)); var s = try await body.look(display: nil, zoom: nil), a = tiny(s.image)

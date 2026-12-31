@@ -10,6 +10,7 @@ struct Step { var kind: String; var x = 0.0, y = 0.0, x2 = 0.0, y2 = 0.0; var te
 protocol Body: AnyObject {
     func look(display: Int?, zoom: CGRect?) async throws -> Shot
     func refresh() async throws                    // the same view again, for the checks before a click
+    var last: CGImage? { get }                     // the last whole picture
     func check(_ s: Step) -> Verdict
     func act(_ s: Step) async throws
     var place: String { get }                      // the app in front: a yes counts only there

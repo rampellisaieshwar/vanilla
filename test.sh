@@ -6,6 +6,6 @@ swiftc -swift-version 5 -O -D TESTS -target arm64-apple-macos26.0 src/*.swift te
 [[ $pipestatus[1] == 0 ]] || exit 1
 [[ "$1" == build ]] && exit 0
 build/glider-tests rules | grep -v "^ok" ; R=$pipestatus[1]; [[ $R == 0 ]] && echo "ok    rules: all passed"
-W=("$@"); (( $#W )) || W=(pinned start no yes page stop delete)
+W=("$@"); (( $#W )) || W=(pinned start no yes page stop delete changed)
 T=$(mktemp -d); for n in $W; do ( build/glider-tests task $n > $T/$n 2>&1 || touch $T/failed ) & done; wait
 cat $T/*(.) ; [[ -e $T/failed || $R != 0 ]] && { echo "SOME TESTS FAILED"; exit 1; }; echo "ALL PASSED"

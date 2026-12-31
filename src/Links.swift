@@ -50,7 +50,7 @@ final class ClaudeLink: Link {
         let cfg = String(data: try JSONSerialization.data(withJSONObject: ["mcpServers": ["mac": ["command": me, "args": ["mcp", dir + "/s"]]]]), encoding: .utf8)!
         p.arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-chrome", "--strict-mcp-config", "--mcp-config", cfg, "--tools", "", "--allowedTools", "mcp__mac__look,mcp__mac__act",
                        "--setting-sources", "", "--no-session-persistence", "--disable-slash-commands", "--model", ai.model, "--effort", "low", "--system-prompt", rules]
-        var e = Link.env(without: ["CLAUDECODE", "CLAUDE_CODE_", "ANTHROPIC_"]); e["MAX_MCP_OUTPUT_TOKENS"] = "60000"; e["MCP_TOOL_TIMEOUT"] = "180000"; p.environment = e
+        var e = Link.env(without: ["CLAUDECODE", "CLAUDE_CODE_", "ANTHROPIC_"]); e["MAX_MCP_OUTPUT_TOKENS"] = "60000"; e["MCP_TOOL_TIMEOUT"] = "400000"; p.environment = e
     }
     override func ask(_ text: String, _ jpeg: Data) {
         write(["type": "user", "message": ["role": "user", "content": [["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": jpeg.base64EncodedString()]], ["type": "text", "text": text]]]])
