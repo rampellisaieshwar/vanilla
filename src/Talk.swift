@@ -2,6 +2,13 @@ import Foundation
 
 /// When somebody has finished, and what their words are for. No timers and no sound here, so it can all be tested.
 enum Talk {
+    /// Clearly work, or about the screen: a picture goes along at once, which is quicker. Otherwise only words go, and the AI looks if it finds that it must.
+    static func needsScreen(_ s: String) -> Bool {
+        let l = " " + s.lowercased().replacingOccurrences(of: "’", with: "'").map { $0.isLetter || $0.isNumber || $0 == "'" ? String($0) : " " }.joined().split(separator: " ").joined(separator: " ") + " "
+        if l.range(of: #" (on|at) (the|my|this) (screen|page|tab|window)|what (do|can) you see| look at (this|that|my|the)|(this|that) (page|tab|window|button|mail|email|message|chat|error)|(pinned|pin) tab| read (this|that|it out) "#, options: .regularExpression) != nil { return true }
+        let start = #"^ ((hey|hi|hello|ok|okay|so|now|and|then|also|please|just|yes|yeah|no|well|um|uh|glider|can you|could you|will you|would you|i want you to|i need you to|i want to|let's|go ahead and|go and|help me|help me to) )*"#
+        return l.range(of: start + #"(open|click|press|tap|type|write|send|reply|delete|remove|close|scroll|play|pause|resume|skip|search|find|go to|go back|go|switch|show me|show|select|copy|paste|save|download|upload|move|drag|minimi[sz]e|maximi[sz]e|quit|launch|start|turn|mute|unmute|book|order|buy|add|create|make|fill|submit|post|share|call|message|text|forward|refresh|reload|zoom|log|sign|check my|look|undo|redo|rename|install|set) "#, options: .regularExpression) != nil
+    }
     static func plain(_ s: String) -> [String] {
         s.lowercased().replacingOccurrences(of: "’", with: "'").components(separatedBy: CharacterSet(charactersIn: ".,!?;:…\"“”")).joined(separator: " ").split(separator: " ").map(String.init)
     }

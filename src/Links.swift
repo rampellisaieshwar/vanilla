@@ -27,7 +27,7 @@ class Link {
     init(_ a: AI) { ai = a }
     func prepare(_ p: Process, dir: String, me: String, rules: String) throws {}
     func begin() {}
-    func ask(_ text: String, _ jpeg: Data) {}
+    func ask(_ text: String, _ jpeg: Data?) {}
     func interrupt() {}
     /// True: the picture is on its way as a message, and the tool's answer needs only words.
     func deliver(_ jpeg: Data) -> Bool { false }
@@ -52,8 +52,8 @@ final class ClaudeLink: Link {
                        "--setting-sources", "", "--no-session-persistence", "--disable-slash-commands", "--model", ai.model, "--effort", "low", "--system-prompt", rules]
         var e = Link.env(without: ["CLAUDECODE", "CLAUDE_CODE_", "ANTHROPIC_"]); e["MAX_MCP_OUTPUT_TOKENS"] = "60000"; e["MCP_TOOL_TIMEOUT"] = "400000"; p.environment = e
     }
-    override func ask(_ text: String, _ jpeg: Data) {
-        write(["type": "user", "message": ["role": "user", "content": [["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": jpeg.base64EncodedString()]], ["type": "text", "text": text]]]])
+    override func ask(_ text: String, _ jpeg: Data?) {
+        write(["type": "user", "message": ["role": "user", "content": (jpeg.map { [["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": $0.base64EncodedString()]]] } ?? []) + [["type": "text", "text": text]] as [[String: Any]]]])
     }
     override func interrupt() { write(["type": "control_request", "request_id": UUID().uuidString, "request": ["subtype": "interrupt"]]) }
     override func got(_ m: [String: Any]) {
@@ -69,16 +69,16 @@ final class ClaudeLink: Link {
 
 /// OpenAI's codex, as an app server. Its own tools (commands, files, web) are left out; it gets Glider's two, answered here.
 final class CodexLink: Link {
-    private var ids = 10, thread: String?, turn: String?, waiting: (String, Data)?, answer = "", loose = "", turnId = -1, before = (0, 0, 0), stopSoon = false, bad: Trouble?, dir = "", rules = ""
+    private var ids = 10, thread: String?, turn: String?, waiting: (String, Data?)?, answer = "", loose = "", turnId = -1, before = (0, 0, 0), stopSoon = false, bad: Trouble?, dir = "", rules = ""
     override func prepare(_ p: Process, dir: String, me: String, rules: String) throws {
         self.dir = dir + "/work"; self.rules = rules; try FileManager.default.createDirectory(atPath: self.dir, withIntermediateDirectories: true)
         p.arguments = ["app-server", "--forced-login-method", "chatgpt", "-c", "analytics.enabled=false", "-c", "tool_output_token_limit=50000", "--log-dir", dir + "/log"]; p.environment = Link.env(without: ["OPENAI_", "CODEX_", "CLAUDE"])
     }
     private func send(_ m: String, _ p: [String: Any]) -> Int { ids += 1; write(["id": ids, "method": m, "params": p]); return ids }
     override func begin() { write(["id": 1, "method": "initialize", "params": ["clientInfo": ["name": "glider", "title": "Glider", "version": "1"], "capabilities": ["experimentalApi": true]]]) }
-    override func ask(_ text: String, _ jpeg: Data) {
+    override func ask(_ text: String, _ jpeg: Data?) {
         guard let t = thread else { waiting = (text, jpeg); return }; answer = ""; loose = ""; turn = nil; stopSoon = false; bad = nil
-        turnId = send("turn/start", ["threadId": t, "effort": "low", "input": [["type": "image", "url": "data:image/jpeg;base64," + jpeg.base64EncodedString()], ["type": "text", "text": text]]])
+        turnId = send("turn/start", ["threadId": t, "effort": "low", "input": (jpeg.map { [["type": "image", "url": "data:image/jpeg;base64," + $0.base64EncodedString()]] } ?? []) + [["type": "text", "text": text]]])
     }
     override func interrupt() { waiting = nil; if let t = thread, let n = turn { _ = send("turn/interrupt", ["threadId": t, "turnId": n]) } else { stopSoon = true } }
     override func got(_ m: [String: Any]) {
@@ -125,7 +125,7 @@ final class CodexLink: Link {
 
 /// Google's agy, spoken to through its Agent Client Protocol, with an agent of Glider's own that has none of Google's tools.
 final class AgyLink: Link {
-    private var ids = 10, session: String?, waiting: (String, Data)?, turn = -1, said: [(String, String)] = [], dir = "", me = "", sock = "", past = false, picked = false, calls: [String: String] = [:]
+    private var ids = 10, session: String?, waiting: (String, Data?)?, turn = -1, said: [(String, String)] = [], dir = "", me = "", sock = "", past = false, picked = false, calls: [String: String] = [:]
     static let server = "mac"
     override func prepare(_ p: Process, dir: String, me: String, rules: String) throws {
         self.dir = dir + "/work"; self.me = me; sock = dir + "/s"; let data = dir + "/google/glider", agents = self.dir + "/.agents/agents"
@@ -137,9 +137,9 @@ final class AgyLink: Link {
     }
     private func send(_ m: String, _ p: [String: Any], _ id: Int) { write(["jsonrpc": "2.0", "id": id, "method": m, "params": p]) }
     override func begin() { send("initialize", ["protocolVersion": 1, "clientInfo": ["name": "glider", "version": "1"], "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false]], 1) }
-    override func ask(_ text: String, _ jpeg: Data) {
+    override func ask(_ text: String, _ jpeg: Data?) {
         guard let s = session, picked else { waiting = (text, jpeg); return }; said = []; ids += 1; turn = ids
-        send("session/prompt", ["sessionId": s, "prompt": [["type": "image", "mimeType": "image/jpeg", "data": jpeg.base64EncodedString()], ["type": "text", "text": text]]], turn)
+        send("session/prompt", ["sessionId": s, "prompt": (jpeg.map { [["type": "image", "mimeType": "image/jpeg", "data": $0.base64EncodedString()]] } ?? []) + [["type": "text", "text": text]]], turn)
     }
     /// agy puts a tool's picture in a file that Gemini never sees (31 Dec, 1.6.7). A message that comes while it works does reach it, picture and all.
     override func deliver(_ jpeg: Data) -> Bool {

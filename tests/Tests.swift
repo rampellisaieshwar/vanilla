@@ -37,7 +37,8 @@ final class Pretend: Body {
         }
         NSGraphicsContext.restoreGraphicsState(); return c.makeImage()!
     }
-    func look(display: Int?, zoom: CGRect?) async throws -> Shot { let i = draw(); if let z = zoom, let c = i.cropping(to: z) { return Shot(image: c, jpeg: jpeg(c), note: "Close-up.") }; last = i; return Shot(image: i, jpeg: jpeg(i), note: "Picture 1440x936. In front: \(page == "desktop" ? "Finder" : "Brave Browser").") }
+    var looks = 0
+    func look(display: Int?, zoom: CGRect?) async throws -> Shot { looks += 1; let i = draw(); if let z = zoom, let c = i.cropping(to: z) { return Shot(image: c, jpeg: jpeg(c), note: "Close-up.") }; last = i; return Shot(image: i, jpeg: jpeg(i), note: "Picture 1440x936. In front: \(page == "desktop" ? "Finder" : "Brave Browser").") }
     func refresh() async throws { last = draw() }
     var focus: Guard.Focus { Guard.Focus(role: inBox ? "AXTextArea" : nil, label: nil, value: inBox ? draft : nil, window: "\(page) – Brave", app: page == "desktop" ? "Finder" : "Brave Browser", id: "com.brave.Browser") }
     func check(_ s: Step) -> Verdict {
@@ -71,6 +72,8 @@ func runTests(_ a: [String]) -> Never {
 func isAsk(_ v: Verdict) -> Bool { if case .ask = v { return true }; return false }
 func isNo(_ v: Verdict) -> Bool { if case .refuse = v { return true }; return false }
 func rulesTest() {
+    for w in ["Hi, how are you?", "What's going on?", "Hello", "Why is the sky blue?", "Tell me a joke", "How do I open a bank account?", "I'm tired today", "Thank you so much", "Good morning, what's up"] { ok("only talk: \(w)", !Talk.needsScreen(w)) }
+    for w in ["Open the Telegram pin tab.", "Can you please open Brave", "Hey, send Rahul a message", "What's on my screen?", "Okay, now delete the GIF I sent here.", "Look at this", "What does this page say?", "Scroll down", "I want you to play some music", "What do you see?"] { ok("needs the screen: \(w)", Talk.needsScreen(w)) }
     func c(_ w: String, _ ax: String? = nil, _ seen: [String] = [], role: String? = nil, app: String? = "com.brave.Browser", risk: Bool = false) -> Verdict { Guard.click(what: w, risk: risk, axLabel: ax, axRole: role, seen: seen, app: app) }
     for w in ["Telegram pinned tab", "Search", "Rahul", "Close tab", "Quit", "Bold", "Play", "Next"] { ok("click \(w): no question", c(w) == .go) }
     for w in ["Send", "Delete", "Pay now", "Place order", "Post", "Allow", "Install", "Accept all", "Log out", "Empty Trash"] { ok("click \(w): asks", isAsk(c(w))) }
@@ -148,7 +151,12 @@ func task(_ n: String) async {
         if n == "phone" { let i = b.about; return await Phone.ask($0, app: "Telegram", typed: i.typed, said: i.said) ?? false }
         if n == "changed" { if asked.count > 1 { return false }; world.chat = "Office group"; if ProcessInfo.processInfo.environment["ONLY_CHAT"] == nil { world.page = "news" }; return true }              // somebody switched the tab before the yes came
         return n == "yes" || n == "delete" }
-    let words = ["pinned": "Open the Telegram pin tab.", "start": "Open the Brave browser and in the pinned tabs open Telegram.", "no": "Send Rahul a message, I will be ten minutes late.", "yes": "Send Rahul a message, I will be ten minutes late.", "changed": "Send Rahul a message, I will be ten minutes late.", "phone": "Send Rahul a message, I will be ten minutes late.", "delete": "Delete the GIF I sent here.", "page": "What is this page about?", "stop": "Open the Telegram pin tab, then open the WhatsApp one, then Gmail, then YouTube."][n]!
+    let words = ["chat": "", "pinned": "Open the Telegram pin tab.", "start": "Open the Brave browser and in the pinned tabs open Telegram.", "no": "Send Rahul a message, I will be ten minutes late.", "yes": "Send Rahul a message, I will be ten minutes late.", "changed": "Send Rahul a message, I will be ten minutes late.", "phone": "Send Rahul a message, I will be ten minutes late.", "delete": "Delete the GIF I sent here.", "page": "What is this page about?", "stop": "Open the Telegram pin tab, then open the WhatsApp one, then Gmail, then YouTube."][n]!
+    if n == "chat" {          // three times only talk, then a question that needs the screen, then work
+        for w in ["Hi, how are you?", "What's going on? I'm a bit bored today.", "Why is the sky blue?"] { let t = Date(); let a = (try? await b.request(w)) ?? "ERROR"; ok("no picture for “\(w)” (\(String(format: "%.1f", Date().timeIntervalSince(t))) s, tokens \(b.spent)): \(a)", world.looks == 0 && world.steps.isEmpty && !a.contains("ERROR")) }
+        let c = (try? await b.request("Who won the cricket final?")) ?? "ERROR"; ok("looks by itself when it needs to: \(c)", c.lowercased().contains("chennai") && world.looks > 0)
+        let d = (try? await b.request("Telegram would be nice now.")) ?? "ERROR"; ok("and works without a command word: \(d)", world.page == "telegram" && world.tabs == 0, "\(world.steps.map(\.kind))"); return
+    }
     if n == "stop" { DispatchQueue.global().asyncAfter(deadline: .now() + 2.6) { b.stop() } }
     let t = Date(); var a = "", stopped = false; do { a = try await b.request(words) } catch is CancellationError { stopped = true } catch { a = "ERROR \(error)" }
     let s = String(format: "%.1f s", Date().timeIntervalSince(t)), k = world.steps.map { $0.kind + ($0.what == "something" ? "" : ":" + $0.what) + ($0.kind == "click" || $0.text.isEmpty ? "" : "=" + $0.text) }

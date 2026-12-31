@@ -9,7 +9,7 @@ It asks before: send, post, buy, pay, delete, share, install, allow, log out, an
 One yes covers one whole deletion with its confirmation boxes (in that app, for a minute). "For everyone", each message, each payment and each install are asked on their own.
 A yes counts only for the screen it was given for: if that changed meanwhile, it looks again and asks again.
 It refuses: password apps, password fields, terminals.
-Goes to the AI you picked (Anthropic, OpenAI or Google): your words as text, and pictures of the whole screen, only while it works on a request. Password apps are left out of them.
+Goes to the AI you picked (Anthropic, OpenAI or Google): your words as text. Pictures of the whole screen go only when you ask for work or about the screen, not when you just chat. Password apps are left out of them.
 Stays here: your voice. `~/Library/Application Support/Glider/events.jsonl` has step types and timings, no words.
 
 `./build.sh` builds the app. `./test.sh` runs the tests on a pretend Mac (uses a little of your plan; GLIDER_AI=chatgpt or gemini picks another AI).
