@@ -65,7 +65,7 @@ func ok(_ n: String, _ x: Bool, _ more: String = "") { print(x ? "ok   " : "FAIL
 func runTests(_ a: [String]) -> Never {
     setvbuf(stdout, nil, _IOLBF, 0)
     let done = DispatchSemaphore(value: 0)
-    Task.detached { switch a.first { case "rules": rulesTest(); case "speech": await speech(Array(a.dropFirst())); case "task": await task(a[1]); case "eyes": await eyes(); case "card": await card(a[1]); case "mic": await micTest(); default: print("rules | speech files | task name") }; done.signal() }
+    Task.detached { switch a.first { case "rules": rulesTest(); case "speech": await speech(Array(a.dropFirst())); case "task": await task(a[1]); case "worker": await worker(); case "eyes": await eyes(); case "card": await card(a[1]); case "mic": await micTest(); default: print("rules | speech files | task name") }; done.signal() }
     while done.wait(timeout: .now()) != .success { RunLoop.main.run(until: Date() + 0.05) }
     exit(bad == 0 ? 0 : 1)
 }
@@ -144,6 +144,19 @@ func eyes() async {
 func micTest() async {
     let e = Ears(); nonisolated(unsafe) var n = 0; e.level = { _ in n += 1 }; e.failed = { ok("microphone", false, $0) }
     for i in 1...5 { do { n = 0; try await e.start(); try? await Task.sleep(for: .seconds(1)); let a = n; e.fresh(); try? await Task.sleep(for: .milliseconds(400)); n = 0; e.fresh(); try? await Task.sleep(for: .seconds(1)); ok("microphone round \(i): sound comes, and again after it has spoken", a > 5 && n > 5, "\(a) \(n)"); e.stop(); try? await Task.sleep(for: .milliseconds(300)) } catch { ok("microphone round \(i)", false, "\(error)") } }
+}
+/// Takes work from AgentBridge as the app does, but on the pretend Mac. Ends after GLIDER_JOBS tasks.
+func worker() async {
+    let world = Pretend("telegram"), b = Brain(world); b.ai = AI(rawValue: ProcessInfo.processInfo.environment["GLIDER_AI"] ?? "") ?? .claude; nonisolated(unsafe) var running: String?, left = Int(ProcessInfo.processInfo.environment["GLIDER_JOBS"] ?? "") ?? 1
+    b.ask = { let i = b.about; return await Phone.ask($0, app: "Telegram", typed: i.typed, said: i.said) ?? false }
+    while left > 0 {
+        switch await Phone.next(running: running) {
+        case .job(let id, let text): running = id
+            Task { var a = "", shot: Data?; do { a = try await b.request(text); if b.looked, let i = world.last { shot = jpeg(i) } } catch { a = "\(error)" }; running = nil; await Phone.done(id, a, shot); print("DONE \(text) | \(a) | picture \(shot != nil) | sent \(world.sent)"); left -= 1 }
+        case .away, .tooOld: try? await Task.sleep(for: .seconds(1))
+        case .stop(let id): if id == running { b.stop() }; try? await Task.sleep(for: .milliseconds(300))
+        case .nothing: break }
+    }
 }
 func task(_ n: String) async {
     let world = Pretend(["pinned": "news", "start": "desktop", "no": "telegram", "yes": "telegram", "changed": "telegram", "phone": "telegram", "page": "news", "stop": "news", "delete": "whatsapp"][n] ?? "news"), b = Brain(world); b.ai = AI(rawValue: ProcessInfo.processInfo.environment["GLIDER_AI"] ?? "") ?? .claude; nonisolated(unsafe) var asked: [String] = [], did: [String] = []

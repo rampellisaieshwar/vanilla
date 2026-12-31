@@ -24,6 +24,7 @@ final class Brain: @unchecked Sendable {
     var ask: (String) async -> Bool = { _ in false }
     var doing: (String) -> Void = { _ in }
     var hold: () async -> Void = {}                  // waits while the person is still talking
+    var looked: Bool { q.sync { seen } }             // a picture was taken for the last request
     var stepsDone: Int { q.sync { did } }
     var log: ([String: Any]) -> Void = { _ in }
     var ai = AI.claude

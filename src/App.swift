@@ -1,4 +1,5 @@
 import AppKit
+import IOKit.pwr_mgt
 import AVFoundation
 import Carbon
 import ScreenCaptureKit
@@ -25,6 +26,36 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     var panel: NSPanel!, item: NSStatusItem!, hot: EventHotKeyRef?, reply: ((Bool) -> Void)?, lastTalk = Date(), clock: Timer?, hide: DispatchWorkItem?, round = 0, talking = Date.distantPast, asked = Date(), aimed: CGPoint?, pinned = false, moving = false, top: CGPoint?, log: Log!
     let store = UserDefaults.standard
     var asking: UUID?
+    // ---- work from the phone: /mac in Telegram, through AgentBridge
+    var remote: String?, worker: Task<Void, Never>?
+    var takes: Bool { store.bool(forKey: "takes") && Phone.token != nil }
+    func watchPhone() {
+        worker?.cancel(); worker = nil; guard takes else { return }
+        worker = Task { [weak self] in while !Task.isCancelled { guard let self else { return }
+            switch await Phone.next(running: self.remote) {
+            case .job(let id, let text): self.work(id, text)
+            case .stop(let id): if id == self.remote { self.end("Stopped from your phone.") }; try? await Task.sleep(for: .milliseconds(300))
+            case .tooOld: if self.mode == .off { self.it = "This AgentBridge doesn't know /mac yet."; self.fade(6) }; try? await Task.sleep(for: .seconds(300))
+            case .away: try? await Task.sleep(for: .seconds(5))
+            case .nothing: break }
+        } }
+    }
+    static var locked: Bool { (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false }
+    /// No microphone and no voice: the person is somewhere else. Its questions go to the phone, and the keys here stop it.
+    func work(_ id: String, _ text: String) {
+        func no(_ s: String) { log.add(["event": "phone_job", "refused": true]); Task { await Phone.done(id, s, nil) } }
+        refresh(); guard see, control, claude else { return no("I can't: a permission or the AI's program is missing on the Mac. Open me there.") }
+        guard !Glider.locked else { return no("The Mac is locked, so I can't see or do anything. Nothing was done.") }
+        guard mode == .off, !setup else { return no("Somebody is using me at the Mac right now. Nothing was done.") }
+        var a = IOPMAssertionID(0); IOPMAssertionDeclareUserActivity("Work from the phone" as CFString, kIOPMUserActiveLocal, &a)          // wakes the display
+        round += 1; let me = round; remote = id; you = "From your phone: " + text; it = ""; question = ""; next = []; pinned = false; aimed = nil; now = "Starting"; mode = .working; asked = Date(); show(); draw(); log.add(["event": "phone_job"])
+        Task {
+            brain.stop(); await brain.idle(); var out = "Stopped at the Mac.", shot: Data?
+            if me == round { do { out = try await brain.request(text); if brain.looked, let i = mac.last { shot = jpeg(i) } } catch is CancellationError { out = "Stopped." } catch { out = "\(error)" } }
+            if me == round { round += 1; remote = nil; mode = .off; aimed = nil; it = out; draw(); fade(6) } else if remote == id { remote = nil }
+            await Phone.done(id, out, shot)
+        }
+    }
     var phone: Bool { store.bool(forKey: "phone") && Phone.token != nil }
     var aloud: Bool { store.object(forKey: "aloud") as? Bool ?? true }
 
@@ -43,7 +74,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         brain.hold = { [weak self] in for _ in 0..<80 { guard await self?.isTalking == true else { return }; try? await Task.sleep(for: .milliseconds(100)) } }
         mac.ownPanel = { [weak self] in onMain { self?.panelFrame() ?? .zero } }
         mac.aim = { [weak self] p in onMain { self?.aimed = self?.flip(p); self?.place() } }
-        ears.hints = ["Telegram", "WhatsApp", "pinned tab"] + Mac.apps().keys.map(\.capitalized).filter { $0.count < 25 }.prefix(80)
+        watchPhone(); ears.hints = ["Telegram", "WhatsApp", "pinned tab"] + Mac.apps().keys.map(\.capitalized).filter { $0.count < 25 }.prefix(80)
         ears.heard = { [weak self] s in DispatchQueue.main.async { self?.hears(s) } }
         ears.said = { [weak self] s in DispatchQueue.main.async { self?.said(s) } }
         ears.level = { [weak self] l in DispatchQueue.main.async { self?.level = l } }
@@ -66,6 +97,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     func toggle() {
         switch mode {
         case .off: begin()
+        case _ where remote != nil: end("Stopped.")
         case .listening: you.isEmpty ? end("Stopped.") : ears.sendNow()
         case .working: stop()
         case .asking: answer(false); stop()
@@ -142,12 +174,12 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     func approve(_ w: String) async -> Bool {
         guard mode == .working else { return false }
         question = w; mode = .asking; draw(); show(); let me = round
-        missed = ""; ears.quick = true; ears.fresh(); if aloud { mouth.say("May I? " + w.prefix(120)) {} }
+        missed = ""; if remote == nil { ears.quick = true; ears.fresh() }; if aloud, remote == nil { mouth.say("May I? " + w.prefix(120)) {} }
         let id = UUID(); asking = id; var far: Task<Void, Never>?
-        if phone { let a = brain.about, app = NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
-            far = Task { [weak self] in if let y = await Phone.ask(w, app: app, typed: a.typed, said: a.said), let self, !Task.isCancelled, self.asking == id, self.mode == .asking { self.log?.add(["event": "phone", "yes": y]); self.answer(y) } } }
+        let far1 = remote != nil; if phone || far1 { let a = brain.about, app = NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
+            far = Task { [weak self] in let r = await Phone.ask(w, app: app, typed: a.typed, said: a.said); if let y = r ?? (far1 ? false : nil), let self, !Task.isCancelled, self.asking == id, self.mode == .asking { self.log?.add(["event": "phone", "yes": y]); self.answer(y) } } }
         defer { far?.cancel(); asking = nil }
-        let r: Bool = await withCheckedContinuation { c in reply = { c.resume(returning: $0) }; DispatchQueue.main.asyncAfter(deadline: .now() + (phone ? Phone.wait : 90)) { if self.asking == id, self.mode == .asking { self.answer(false) } } }
+        let r: Bool = await withCheckedContinuation { c in reply = { c.resume(returning: $0) }; DispatchQueue.main.asyncAfter(deadline: .now() + (phone || far1 ? Phone.wait : 90)) { if self.asking == id, self.mode == .asking { self.answer(false) } } }
         return r && me == round
     }
     func answer(_ y: Bool) { guard let r = reply else { return }; reply = nil; ears.quick = false; missed = ""; question = ""; mouth.hush(); if mode == .asking { mode = .working; now = y ? "Going on" : "Not doing that" }; draw(); r(y) }
@@ -182,13 +214,15 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         let head = NSMenuItem(title: "Who does the thinking", action: nil, keyEquivalent: ""); head.isEnabled = false; m.addItem(head)
         for a in AI.allCases { let i = NSMenuItem(title: a.title + (a.program == nil ? " (needs \(a.toolName))" : ""), action: a.program == nil ? nil : #selector(pick), keyEquivalent: ""); i.target = self; i.state = brain.ai == a ? .on : .off; i.representedObject = a.rawValue; m.addItem(i) }
         m.addItem(.separator())
-        add("Wait longer when I pause", #selector(flipSlow), on: ears.slow); add("Read answers aloud", #selector(flipAloud), on: aloud); if Phone.token != nil { add("Also ask on my phone (AgentBridge)", #selector(flipPhone), on: phone) }; add("Forget this conversation", #selector(forget)); add("Permissions…", #selector(openSetup)); m.addItem(.separator())
+        add("Wait longer when I pause", #selector(flipSlow), on: ears.slow); add("Read answers aloud", #selector(flipAloud), on: aloud); if Phone.token != nil { add("Also ask on my phone (AgentBridge)", #selector(flipPhone), on: phone); add("Take work from my phone (/mac)", #selector(flipTakes), on: takes) }; add("Forget this conversation", #selector(forget)); add("Permissions…", #selector(openSetup)); m.addItem(.separator())
         let q = NSMenuItem(title: "Quit Glider", action: #selector(NSApplication.terminate), keyEquivalent: "q"); m.addItem(q)
     }
     @objc func menuToggle() { mode == .off ? begin() : end("Stopped.") }
     @objc func pick(_ i: NSMenuItem) { if let s = i.representedObject as? String, let a = AI(rawValue: s) { store.set(s, forKey: "ai"); if mode != .off { end("Stopped.") }; brain.reset(); brain.ai = a; it = "Now with \(a.name). Your words and pictures of the screen go to \(a.company)."; fade(6) } }
     @objc func flipAloud() { store.set(!aloud, forKey: "aloud") }
     @objc func flipPhone() { let on = !phone; store.set(on, forKey: "phone"); it = on ? "I'll also ask in your Telegram. The question, your words and what I typed go there." : "I'll only ask here."; fade(7) }
+    @objc func flipTakes() { let on = !takes; store.set(on, forKey: "takes"); if !on, remote != nil { end("Stopped.") }; watchPhone()
+        it = on ? "In Telegram, start with /mac. The answer and a picture of your screen go there. AgentBridge asks for your PIN." : "I don't take work from the phone."; fade(9) }
     @objc func flipSlow() { ears.slow.toggle(); store.set(ears.slow, forKey: "slow") }
     @objc func forget() { if mode != .off { end("Forgotten.") }; brain.reset() }
     @objc func openSetup() { refresh(); setup = true; show(); if ok { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.fade(1) } } }

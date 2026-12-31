@@ -12,5 +12,7 @@ It refuses: password apps, password fields, terminals.
 Goes to the AI you picked (Anthropic, OpenAI or Google): your words as text. Pictures of the whole screen go only when you ask for work or about the screen, not when you just chat. Password apps are left out of them.
 Stays here: your voice. `~/Library/Application Support/Glider/events.jsonl` has step types and timings, no words.
 
+Phone (beta, needs AgentBridge): "Also ask on my phone" shows its questions in Telegram too. "Take work from my phone" lets you start a message with /mac there: it needs AgentBridge's PIN, works only while the Mac is unlocked and nobody is using Glider, and sends back the answer and, if it looked at the screen, a picture of it.
+
 `./build.sh` builds the app. `./test.sh` runs the tests on a pretend Mac (uses a little of your plan; GLIDER_AI=chatgpt or gemini picks another AI).
 Remove: quit it, delete this folder and the folder above, and take Glider out of the lists in Privacy & Security.
