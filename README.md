@@ -20,11 +20,13 @@ Or build it yourself (needs Xcode's command line tools): `./build.sh`, then open
 
 ## Use
 
+Vanilla appears in the Dock while running. Click its icon to start listening or show the current task. **Control-Option-Space** can also reopen Vanilla after you quit. A small helper handles that shortcut until logout without using the microphone or screen. To disable it, uncheck **Keep shortcut active after quitting** in Vanilla’s menu. After signing in again, open Vanilla once to enable the shortcut for that session.
+
 Allow the things it lists, press **Control-Option-Space** and talk. A pause sends it, and it waits longer when your sentence isn't finished. Go on talking and it adds that; talk over it and it goes quiet. The same keys stop what it does. Say "stop", "no, the other one", or "that's all". It stops listening after 45 seconds of silence.
 
 It understands English only for now. Pick your kind of English and who does the thinking in the menu bar.
 
-**Wake phrase (off unless you turn it on):** menu > Wake phrase. Choose "Hey Vanilla" or type your own, two to five words. The microphone then stays on while Vanilla waits, so macOS shows its orange dot. Your Mac does the listening: what is said before the phrase goes to nobody and isn't kept. It doesn't listen while the Mac is locked.
+**Wake phrase (off unless you turn it on):** menu > Wake phrase. Choose "Hey Vanilla" or type your own, one to five words. A single word like “Edith” needs at least four letters and must match exactly. The microphone then stays on while Vanilla waits, so macOS shows its orange dot. Your Mac does the listening: what is said before the phrase goes to nobody and isn't kept. It doesn't listen while the Mac is locked.
 
 ## Updates
 

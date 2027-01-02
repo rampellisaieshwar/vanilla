@@ -5,7 +5,14 @@ enum Talk {
     // ---- the wake phrase, if the person chose one
     /// What was said after the phrase ("" when nothing yet), or nil if the phrase wasn't said. A letter or two may be misheard.
     static func after(_ phrase: String, in heard: String) -> String? {
-        let p = plain(phrase).joined(); let raw = heard.split(whereSeparator: \.isWhitespace).map(String.init), n = plain(phrase).count; guard p.count >= 6 else { return nil }
+        let words = plain(phrase), n = words.count
+        let raw = heard.split(whereSeparator: \.isWhitespace).map(String.init)
+        // A near match on a single name could turn “edit” into “Edith”.
+        if n == 1 {
+            guard let i = raw.lastIndex(where: { plain($0) == words }) else { return nil }
+            return raw[(i + 1)...].joined(separator: " ")
+        }
+        let p = words.joined(); guard p.count >= 6 else { return nil }
         let slack = p.count >= 14 ? 2 : 1
         for i in raw.indices.reversed() { for k in [n, n - 1, n + 1] where k > 0 && i + k <= raw.count {
             let w = raw[i..<(i + k)].map { plain($0).joined() }; guard !w.contains("") else { continue }
@@ -27,8 +34,9 @@ enum Talk {
     }
     /// Why a phrase of their own won't do, or nil.
     static func badPhrase(_ s: String) -> String? {
-        let w = plain(s); if w.count < 2 || w.count > 5 { return "Use two to five words, like “Hey Vanilla”. One word alone comes up in normal talk." }
-        if w.joined().count < 7 { return "That is too short. It would wake up by mistake." }
+        let w = plain(s); if w.isEmpty || w.count > 5 { return "Use one to five words, like “Edith” or “Hey Vanilla”." }
+        if w.count == 1 && w[0].filter({ $0.isLetter }).count < 4 { return "For a single word, use at least four letters, like “Edith”." }
+        if w.count > 1 && w.joined().count < 7 { return "That is too short. It would wake up by mistake." }
         if !w.joined().allSatisfy({ $0.isASCII && ($0.isLetter || $0 == "'") }) { return "Use English letters only, without numbers." }
         if w.allSatisfy({ open.contains($0) || filler.contains($0) || yesWords.contains($0) || noWords.contains($0) }) { return "Those words come up in normal talk all the time. Add a name." }
         return nil

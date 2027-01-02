@@ -85,8 +85,11 @@ func rulesTest() {
     for z in [CGSize(width: 90, height: 60), CGSize(width: 360, height: 420)] { for at in [nil, CGPoint(x: 1705, y: 0), CGPoint(x: -300, y: 1100)] as [CGPoint?] { ok("the setup card is whole on the screen", scr.contains(CGRect(origin: Spot.setup(size: z, screen: scr, at: at), size: z))) } }
     for (h, w) in [("Hey Vanilla", ""), ("Hey, vanilla, open Brave.", "open Brave."), ("So I told him hey Vanilla what's the time?", "what's the time?"), ("Hey Vanila open it", "open it"), ("Heyvanilla stop", "stop")] { ok("wakes: \(h)", Talk.after("Hey Vanilla", in: h) == w, "\(Talk.after("Hey Vanilla", in: h) ?? "nil")") }
     for h in ["I like vanilla ice cream", "Hey, what a day", "Hey Priya, open the door", "a van in the village", ""] { ok("sleeps on: \(h)", Talk.after("Hey Vanilla", in: h) == nil) }
-    for p in ["Vanilla", "hey", "go on then", "Hey 123 four", "a b"] { ok("phrase refused: \(p)", Talk.badPhrase(p) != nil) }
-    for p in ["Hey Vanilla", "Okay Jarvis", "Hello my friend Edith"] { ok("phrase fine: \(p)", Talk.badPhrase(p) == nil) }
+    ok("single name alone", Talk.after("edith", in: "Edith.") == "")
+    ok("single name with command", Talk.rest("edith", in: "I said Edith, open Brave") == "open Brave")
+    for h in ["edit this", "Ediths", "Meredith", "Ed ith"] { ok("no accidental wake: \(h)", Talk.after("edith", in: h) == nil) }
+    for p in ["", "one two three four five six", "open", "hey", "go on then", "Hey 123 four", "a b"] { ok("phrase refused: \(p)", Talk.badPhrase(p) != nil) }
+    for p in ["edith", "Luna", "Vanilla", "Hey Vanilla", "Okay Jarvis", "Hello my friend Edith"] { ok("phrase fine: \(p)", Talk.badPhrase(p) == nil) }
     for w in ["Which final do you mean: a World Cup, the IPL, or another one?", "Which cricket final do you mean?", "Did you mean the news page?"] { ok("asks back: \(w)", Talk.asksBack(w)) }
     for w in ["I'm doing well, thanks! How are you?", "Want a quick riddle, a weird fact, or a tiny adventure?", "Telegram is open in Brave."] { ok("doesn't ask back: \(w)", !Talk.asksBack(w)) }
     let known = ["en-US", "en-GB", "en-IN", "en-AU", "de-DE"]

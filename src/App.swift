@@ -65,6 +65,11 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     var aloud: Bool { store.object(forKey: "aloud") as? Bool ?? true }
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        // Keep relay processes invisible. Only the interactive app has a Dock icon and app menu.
+        let bar = NSMenu(), appMenu = NSMenu(title: "Vanilla")
+        appMenu.delegate = self
+        bar.addItem(withTitle: "Vanilla", action: nil, keyEquivalent: "").submenu = appMenu
+        NSApp.mainMenu = bar
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength); let m = NSMenu(); m.delegate = self; item.menu = m
         panel = NSPanel(contentRect: .init(x: 0, y: 0, width: 340, height: 120), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .statusBar; panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false; panel.isMovableByWindowBackground = true; panel.hidesOnDeactivate = false
@@ -85,15 +90,31 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
         ears.level = { [weak self] l in DispatchQueue.main.async { self?.level = l } }
         ears.failed = { [weak self] s in DispatchQueue.main.async { guard let self else { return }; if self.mode == .off { self.ears.stop(); self.again = Date() + 30 } else { self.end(s) } } }
         ears.woke = { [weak self] in DispatchQueue.main.async { self?.woke() } }
+        menuNeedsUpdate(appMenu)
         hotkey(); refresh(); draw()
-        Task { words = await Ears.ready(); if !ok { setup = true; show() } else { greet() } }
+        if keepShortcut { startShortcutHelper() }
+        Task {
+            words = await Ears.ready()
+            refresh()
+            if !ok { setup = true; show() }
+            else if CommandLine.arguments.contains("--listen") { setup = false; begin() }
+            else { greet() }
+        }
         #if UPDATETEST
         Task { try? await Task.sleep(for: .seconds(2)); setup = false; words = true; found = try? await Update.look(); print("found", found?.version ?? "nothing"); updateNow(); try? await Task.sleep(for: .seconds(6)); try? it.write(toFile: "/tmp/vanilla-update-test.txt", atomically: true, encoding: .utf8); NSApp.terminate(nil) }
         #endif
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
     }
-    func applicationWillTerminate(_ n: Notification) { ears.stop(); mouth.hush(); brain.quit() }
-    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows f: Bool) -> Bool { refresh(); if ok { if mode == .off { toggle() } } else { setup = true; show() }; return false }
+    func applicationWillTerminate(_ n: Notification) {
+        if let hot { UnregisterEventHotKey(hot) }
+        if updating { stopShortcutHelper() }
+        ears.stop(); mouth.hush(); brain.quit()
+    }
+    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows f: Bool) -> Bool {
+        if s.isHidden { s.unhide(nil) }
+        if mode == .off { begin() } else { show() }
+        return false
+    }
     var ok: Bool { mic && see && control && claude && words }
     func refresh() { mic = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized; see = Mac.canSee(); control = Mac.canControl(); claude = brain.ai.program != nil }
     func tick() {
@@ -149,7 +170,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     @objc func pickWake(_ i: NSMenuItem) {
         var p = i.representedObject as? String ?? ""
         if p == "own" {
-            let a = NSAlert(), f = NSTextField(frame: .init(x: 0, y: 0, width: 260, height: 24)); a.messageText = "Your own wake phrase"; a.informativeText = "Two to five English words, like “Hey Vanilla” or “Okay Jarvis”. A name nobody says by accident works best."; f.stringValue = wake; a.accessoryView = f
+            let a = NSAlert(), f = NSTextField(frame: .init(x: 0, y: 0, width: 260, height: 24)); a.messageText = "Your own wake phrase"; a.informativeText = "Use one to five English words, like “Edith” or “Hey Vanilla”. A single word needs at least four letters."; f.stringValue = wake; a.accessoryView = f
             a.addButton(withTitle: "Use It"); a.addButton(withTitle: "Cancel"); a.window.initialFirstResponder = f; NSApp.activate()
             while true { guard a.runModal() == .alertFirstButtonReturn else { return }; p = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines); guard let w = Talk.badPhrase(p) else { break }; a.informativeText = w }
         }
@@ -170,7 +191,7 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     }
     func begin() {
         refresh(); guard ok else { setup = true; show(); return }
-        byVoice = false; fresh()
+        setup = false; byVoice = false; fresh()
         Task { while opening { try? await Task.sleep(for: .milliseconds(50)) }; guard mode == .listening else { return }; if ears.open { ears.stop() }; ears.phrase = ""
             do { try await ears.start() } catch { end("\(error)") } }
     }
@@ -281,6 +302,8 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems(); func add(_ t: String, _ a: Selector, on: Bool = false, _ o: Any? = nil) { let i = NSMenuItem(title: t, action: a, keyEquivalent: ""); i.target = self; i.state = on ? .on : .off; i.representedObject = o; m.addItem(i) }
         add(mode == .off ? "Start listening (⌃⌥Space)" : "Stop", #selector(menuToggle)); m.addItem(.separator())
+        add("Keep shortcut active after quitting", #selector(flipShortcut), on: keepShortcut)
+        m.addItem(.separator())
         let head = NSMenuItem(title: "Who does the thinking", action: nil, keyEquivalent: ""); head.isEnabled = false; m.addItem(head)
         for a in AI.allCases { let i = NSMenuItem(title: a.title + (a.program == nil ? " (needs \(a.toolName))" : ""), action: a.program == nil ? nil : #selector(pick), keyEquivalent: ""); i.target = self; i.state = brain.ai == a ? .on : .off; i.representedObject = a.rawValue; m.addItem(i) }
         m.addItem(.separator())
@@ -308,10 +331,43 @@ enum Mode: String { case off = "Off", listening = "Listening", working = "Workin
     @objc func flipSlow() { ears.slow.toggle(); store.set(ears.slow, forKey: "slow") }
     @objc func forget() { if mode != .off { end("Forgotten.") }; brain.reset() }
     @objc func openSetup() { refresh(); setup = true; show(); if ok { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.fade(1) } } }
+    var keepShortcut: Bool { store.object(forKey: "keepShortcut") as? Bool ?? true }
+    @objc func flipShortcut() {
+        store.set(!keepShortcut, forKey: "keepShortcut")
+        if keepShortcut { startShortcutHelper() } else { stopShortcutHelper() }
+    }
+    func startShortcutHelper() {
+        guard Bundle.main.bundleIdentifier == "io.github.rampellisaieshwar.vanilla" else { return }
+        let url = Bundle.main.bundleURL.appendingPathComponent("Contents/Library/LoginItems/VanillaShortcut.app")
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        NSWorkspace.shared.openApplication(at: url, configuration: config) { [weak self] _, error in
+            guard error != nil else { return }
+            DispatchQueue.main.async {
+                self?.it = "The shortcut helper could not start. After quitting, open Vanilla from Applications."
+                self?.fade(8)
+            }
+        }
+    }
+    func stopShortcutHelper() {
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: "io.github.rampellisaieshwar.vanilla.shortcut")
+            where app.bundleURL?.path.hasPrefix(Bundle.main.bundlePath + "/") == true { app.terminate() }
+    }
     func hotkey() {
         var t = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), { _, _, me in let g = Unmanaged<Vanilla>.fromOpaque(me!).takeUnretainedValue(); DispatchQueue.main.async { g.toggle() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
-        if RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey), EventHotKeyID(signature: 0x474C4944, id: 1), GetApplicationEventTarget(), 0, &hot) != noErr { it = "Control-Option-Space is taken by another app. Use the paper plane in the menu bar."; fade(8) }
+        claimShortcut()
+    }
+    // On manual launch the helper releases the shortcut when macOS announces our launch.
+    func claimShortcut(_ retries: Int = 10) {
+        if RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey), EventHotKeyID(signature: 0x474C4944, id: 1), GetApplicationEventTarget(), 0, &hot) != noErr {
+            if retries > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.claimShortcut(retries - 1) }
+            } else {
+                it = "Control-Option-Space is taken by another app. Click Vanilla in the Dock."
+                fade(8)
+            }
+        }
     }
     // Each only after the person pressed its button.
     func allowMic() { if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { AVCaptureDevice.requestAccess(for: .audio) { _ in } } else { pane("Privacy_Microphone") } }
